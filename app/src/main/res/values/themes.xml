@@ -1,0 +1,7 @@
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <!-- Base application theme (used by the Activity before Compose takes over) -->
+    <style name="Theme.ObsidianNotes" parent="android:Theme.Material.NoActionBar">
+        <item name="android:statusBarColor">@color/ic_launcher_background</item>
+        <item name="android:windowBackground">@color/black</item>
+    </style>
+</resources>

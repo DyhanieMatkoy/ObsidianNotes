@@ -1,0 +1,19 @@
+<resources>
+    <string name="app_name">Obsidian Notes</string>
+    <string name="welcome_title">Welcome to Obsidian Notes</string>
+    <string name="welcome_subtitle">A markdown-first note vault that lives in a folder on your device.</string>
+    <string name="select_vault">Select vault folder</string>
+    <string name="change_vault">Change vault</string>
+    <string name="new_note">New note</string>
+    <string name="new_folder">New folder</string>
+    <string name="search">Search</string>
+    <string name="save">Save</string>
+    <string name="edit">Edit</string>
+    <string name="preview">Preview</string>
+    <string name="delete">Delete</string>
+    <string name="backlinks">Backlinks</string>
+    <string name="confirm_delete">Delete this note?</string>
+    <string name="untitled">Untitled</string>
+    <string name="empty_vault">This vault is empty. Tap + to create your first note.</string>
+    <string name="no_results">No matching notes</string>
+</resources>

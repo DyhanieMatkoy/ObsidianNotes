@@ -1,0 +1,80 @@
+# ----------
+# Android / Gradle / Kotlin
+# ----------
+*.iml
+.gradle/
+/local.properties
+/.idea/
+.cxx/
+.externalNativeBuild/
+/captures/
+/build/
+/app/build/
+local.properties
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+
+# Keystore files (do not commit signing keys)
+*.jks
+*.keystore
+
+# ----------
+# Node.js / Electron / Vue
+# ----------
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Electron builder output
+electron/dist_electron/
+electron/dist/
+dist_electron/
+
+# Web build output
+web/dist/
+
+# Logs
+logs/
+*.log
+
+# ----------
+# IDE / Editor
+# ----------
+.idea/
+*.iml
+.vscode/
+*.swp
+*.swo
+*~
+.project
+.classpath
+.settings/
+
+# ----------
+# OS files
+# ----------
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ----------
+# Build artifacts / archives
+# ----------
+*.zip
+*.tar
+*.gz
+test-results.txt
+
+# ----------
+# Secrets / local config
+# ----------
+.env
+.env.local
+.env.*.local
+secrets.json
+google-services.json
