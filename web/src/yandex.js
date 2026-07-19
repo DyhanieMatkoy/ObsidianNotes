@@ -9,6 +9,10 @@
 
 const BASE = 'https://cloud-api.yandex.net/v1'
 
+// All folder/file operations go through /disk/resources. Encode the path
+// segment via encodeURIComponent so subfolders and spaces don't break.
+const RES = '/disk/resources'
+
 async function apiCall(path, token, method = 'GET', body = null) {
   const opts = {
     method,
@@ -18,7 +22,9 @@ async function apiCall(path, token, method = 'GET', body = null) {
     opts.headers['Content-Type'] = 'application/json'
     opts.body = JSON.stringify(body)
   }
-  const res = await fetch(`${BASE}${path}`, opts)
+  // Normalize: paths starting with '?' are shorthands for /disk/resources?<q>.
+  const url = path.startsWith('?') ? `${BASE}${RES}${path}` : `${BASE}${path}`
+  const res = await fetch(url, opts)
   const raw = await res.text()
   if (!res.ok) {
     let msg = `HTTP ${res.status}`
@@ -53,12 +59,17 @@ export async function ensureFolder(token, path) {
 }
 
 export async function uploadFile(token, remotePath, bytes) {
-  await ensureFolder(token, remotePath.split('/').slice(0, -1).join('/'))
+  // Skip ensureFolder entirely for root-level files (parent path is empty).
+  const parent = remotePath.split('/').slice(0, -1).join('/')
+  if (parent) await ensureFolder(token, parent)
   const { href } = await apiCall(
     `/disk/resources/upload?path=${encodeURIComponent(remotePath)}&overwrite=true`, token
   )
   const res = await fetch(href, { method: 'PUT', body: bytes })
-  if (!res.ok) throw new Error('Upload failed')
+  if (!res.ok) {
+    const txt = await res.text().catch(() => '')
+    throw new Error(`Upload failed (HTTP ${res.status}): ${txt.slice(0, 200)}`)
+  }
 }
 
 export async function downloadFile(token, remotePath) {
@@ -66,7 +77,7 @@ export async function downloadFile(token, remotePath) {
     `/disk/resources/download?path=${encodeURIComponent(remotePath)}`, token
   )
   const res = await fetch(href)
-  if (!res.ok) throw new Error('Download failed')
+  if (!res.ok) throw new Error(`Download failed (HTTP ${res.status})`)
   return new Uint8Array(await res.arrayBuffer())
 }
 
@@ -83,4 +94,69 @@ export async function listBackups(token, dir = 'ObsidianNotesBackup') {
 
 export async function deleteBackup(token, path) {
   await apiCall(`?path=${encodeURIComponent(path)}`, token, 'DELETE')
+}
+
+// ---- Project mode: folder-as-a-set-of-files -------------------------------
+// These power the Yandex Disk backend of project.js. They treat a Disk
+// folder as a flat list (recursive on the client side) of files with
+// relative paths.
+
+/**
+ * Recursively list every entry (files + subfolders) under `dir`.
+ * Each item: { name, path, type: 'file'|'dir', modified, size, mime }
+ *
+ * `path` is normalised to a project-relative form (no `disk:/` prefix,
+ * no leading/trailing slash) so downstream code can do
+ * `path.slice(root.length)` to get a clean relative path.
+ */
+export async function listFiles(token, dir) {
+  const root = normSlash(dir)
+  const out = []
+  const stack = [root]
+  while (stack.length) {
+    const cur = stack.pop()
+    let entries = []
+    try {
+      const data = await apiCall(`?path=${encodeURIComponent(cur)}&limit=1000`, token)
+      entries = data._embedded?.items || []
+    } catch (e) {
+      // Folder doesn't exist yet — that's fine; project creation will make it.
+      if (!/not\s*found|disk.*not/i.test(e.message)) throw e
+      continue
+    }
+    for (const it of entries) {
+      // Yandex returns paths like "disk:/Apps/Notes/foo.md" — strip the
+      // prefix so we can compare/slice cleanly against our root.
+      const cleanedPath = stripDiskPrefix(it.path)
+      const rel = cleanedPath.slice(root.length).replace(/^\/+/, '')
+      const full = root + (rel ? '/' + rel : '')
+      const item = {
+        name: it.name,
+        path: full,
+        type: it.type,            // 'file' | 'dir'
+        modified: it.modified,
+        size: it.size,
+        mime: it.mime_type,
+      }
+      out.push(item)
+      if (it.type === 'dir') stack.push(full)
+    }
+  }
+  return out
+}
+
+/** Delete a file or folder by path (used by project delete-file). */
+export async function deletePath(token, path) {
+  await apiCall(`?path=${encodeURIComponent(path)}`, token, 'DELETE')
+}
+
+function normSlash(p) {
+  return (p || '').replace(/\\/g, '/').replace(/\/+/g, '/').replace(/^\/+|\/+$/g, '')
+}
+
+function stripDiskPrefix(p) {
+  // "disk:/foo/bar" → "foo/bar"; "disk:/foo/bar/" → "foo/bar"
+  let s = (p || '').trim()
+  if (s.toLowerCase().startsWith('disk:')) s = s.slice(5)
+  return normSlash(s)
 }

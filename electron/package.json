@@ -6,6 +6,7 @@
   "main": "main.js",
   "scripts": {
     "start": "electron .",
+    "dev": "node scripts/dev.js",
     "pack": "electron-builder --dir",
     "dist": "electron-builder --win nsis portable",
     "dist:installer": "electron-builder --win nsis"

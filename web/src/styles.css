@@ -97,6 +97,32 @@ input:focus, textarea:focus { border-color: var(--primary); }
 .markdown-body th, .markdown-body td { border: 1px solid var(--border); padding: 6px 10px; }
 .markdown-body input[type="checkbox"] { margin-right: 6px; }
 
+/* Images — render with rounded corners, max-width, and a subtle border
+   so they look at home in both light and dark themes. */
+.markdown-body img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  margin: .5em 0;
+  display: block;
+}
+.markdown-body img[alt]:not([alt=""]) {
+  /* caption-style hover tooltip via the alt attribute is left to the browser */
+}
+
+/* Project mode badge in the editor toolbar */
+.project-badge {
+  background: var(--primary-dim);
+  color: #fff;
+  font-weight: 500;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .toast {
   position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
   background: var(--surface); border: 1px solid var(--border);

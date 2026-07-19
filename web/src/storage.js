@@ -109,3 +109,57 @@ export function importVault(jsonStr) {
   }
   localStorage.setItem(VAULT_KEY, JSON.stringify(vault))
 }
+
+// ---- Settings export / import -------------------------------------------
+// Two scopes:
+//   · exportSettings()    → just the SETTINGS_KEY object (theme, view, tokens)
+//   · exportBundle()      → settings + vault + recent projects, one file
+//                            (the recent-projects list lives in its own key
+//                            outside SETTINGS_KEY — see project.js).
+
+const RECENT_KEY = 'obsidian_notes_recent_projects'
+
+/** Just the settings object as a pretty-printed JSON string. */
+export function exportSettings() {
+  return JSON.stringify(getSettings(), null, 2)
+}
+
+/** Replace the current settings with the parsed contents of `jsonStr`. */
+export function importSettings(jsonStr) {
+  const parsed = JSON.parse(jsonStr)
+  if (typeof parsed !== 'object' || Array.isArray(parsed) || parsed === null) {
+    throw new Error('Settings file must be a JSON object')
+  }
+  saveSettings(parsed)
+  return parsed
+}
+
+/**
+ * A full bundle: settings + vault + recent-projects list. Suitable for
+ * moving everything to a new machine in one shot.
+ */
+export function exportBundle() {
+  return JSON.stringify({
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    settings: JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}'),
+    vault: JSON.parse(localStorage.getItem(VAULT_KEY) || '{}'),
+    recentProjects: JSON.parse(localStorage.getItem(RECENT_KEY) || '[]'),
+  }, null, 2)
+}
+
+/** Restore a bundle produced by exportBundle(). Replaces all three stores. */
+export function importBundle(jsonStr) {
+  const parsed = JSON.parse(jsonStr)
+  if (!parsed || typeof parsed !== 'object') throw new Error('Invalid bundle')
+  if (parsed.settings && typeof parsed.settings === 'object') {
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(parsed.settings))
+  }
+  if (parsed.vault && typeof parsed.vault === 'object') {
+    localStorage.setItem(VAULT_KEY, JSON.stringify(parsed.vault))
+  }
+  if (Array.isArray(parsed.recentProjects)) {
+    localStorage.setItem(RECENT_KEY, JSON.stringify(parsed.recentProjects))
+  }
+  return parsed
+}

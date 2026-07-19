@@ -11,16 +11,74 @@ const TAG_RE = /(?<![\w#])#([\w/-]+)/g
 const LINK_RE = /\[\[([^\]]+)]]/g
 const FM_RE = /^---\s*\n([\s\S]*?)\n---\s*\n?([\s\S]*)$/
 
+// Images: ![alt](src "title")  — capture src + (optional) title.
+// Doesn't match wiki-style ![[foo.png]] — those are handled separately below.
+const IMG_RE = /!\[([^\]]*)\]\(([^)\s]+)(?:\s+"([^)]*)")?\)/g
+// Obsidian-style embedded image: ![[path.png]]
+const EMBED_RE = /!\[\[([^\]]+\.(?:png|jpe?g|gif|webp|svg|bmp|avif))\]\]/gi
+
+// Allow `data:image/...`, `blob:` and `file:` URLs in <img src>. DOMPurify
+// strips data: URIs by default; the hook keeps image MIME types through.
+DOMPurify.addHook('uponSanitizeAttribute', (node, data) => {
+  if (data.attrName !== 'src') return
+  const v = String(data.attrValue || '')
+  if (/^data:image\//i.test(v) || /^blob:/i.test(v) || /^file:/i.test(v)) {
+    data.keepAttr = true
+  }
+})
+
 export function renderMarkdown(md) {
   // Convert [[wiki-links]] to clickable spans before marked processes them
   const withLinks = md.replace(LINK_RE, (_, name) => `<a class="wiki-link" data-target="${name}" href="#">${name}</a>`)
   const html = marked.parse(withLinks)
-  return DOMPurify.sanitize(html, { ADD_ATTR: ['data-target'] })
+  return DOMPurify.sanitize(html, {
+    ADD_ATTR: ['data-target', 'loading'],
+    ADD_TAGS: ['img'],
+  })
 }
 
 /** Render already-HTML content (sanitize only, no markdown parsing). */
 export function renderHtml(html) {
-  return DOMPurify.sanitize(html)
+  return DOMPurify.sanitize(html, { ADD_TAGS: ['img'], ADD_ATTR: ['loading'] })
+}
+
+/**
+ * Pre-render pass: rewrite every image reference in `md` using an async
+ * resolver. The resolver receives the original src (and the note's path for
+ * relative resolution) and returns a usable URL (file://, blob:, data:,
+ * https://). Wiki-style `![[foo.png]]` embeddings are converted to standard
+ * `![](foo.png)` first so the resolver sees them too.
+ *
+ * Returns the rewritten markdown (safe to feed to renderMarkdown).
+ */
+export async function resolveImageSources(md, notePath, resolver) {
+  if (!md) return md
+  let out = md.replace(EMBED_RE, (_, name) => `![](${name})`)
+  const matches = [...out.matchAll(IMG_RE)]
+  if (matches.length === 0) return out
+  const rewrites = await Promise.all(matches.map(async m => ({
+    raw: m[0],
+    alt: m[1] || '',
+    src: m[2],
+    title: m[3] || '',
+    newSrc: await resolver(m[2], notePath),
+  })))
+  for (const r of rewrites) {
+    if (!r.newSrc || r.newSrc === r.src) continue
+    const title = r.title ? ` "${r.title}"` : ''
+    out = out.replace(r.raw, `![${r.alt}](${r.newSrc}${title})`)
+  }
+  return out
+}
+
+/** Return the unique list of image src strings referenced in this note. */
+export function extractImageSources(md) {
+  if (!md) return []
+  const set = new Set()
+  for (const m of md.matchAll(IMG_RE)) set.add(m[2])
+  const expanded = md.replace(EMBED_RE, (_, name) => `![](${name})`)
+  for (const m of expanded.matchAll(IMG_RE)) set.add(m[2])
+  return [...set]
 }
 
 export function parseMetadata(name, content) {

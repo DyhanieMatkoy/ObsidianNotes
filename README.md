@@ -15,6 +15,17 @@ Vue.js codebase:
 ### Vault & editing
 - **Folder vault** — notes live as entries in an encrypted vault stored in `localStorage`,
   organised into a tree of folders (YouGile-style cards in the sidebar).
+- **📂 Project mode** — open any folder (local disk or Yandex Disk) as a project of
+  `.md` files. Notes load straight from disk, every save writes back to the file, and
+  renaming a note renames the file. Closing the project returns the app to the
+  built-in vault. The native folder picker runs in the Electron desktop build; the
+  browser build uses the File System Access API (Chromium only); Yandex Disk works
+  everywhere.
+- **🖼 Image support** — drop or paste an image (or click the 🖼 button in the format
+  toolbar). In project mode the file is copied to `attachments/` and referenced by
+  relative path; in vault mode it is embedded as a `data:` URL. Existing
+  `![alt](path)` markdown, including Obsidian-style `![[image.png]]`, renders in the
+  preview with images resolved from the project folder.
 - **Markdown & HTML** — switch between Markdown and HTML editing per note with the `MD`/`</>`
   toggle in the editor toolbar.
 - **Formatting toolbar** — headings, bold, italic, lists, tasks, code blocks, links.
@@ -70,11 +81,13 @@ Vue.js codebase:
 │   │   ├── crypto.js        # AES-GCM + PBKDF2 primitives
 │   │   ├── secrets.js       # Master-password session + verifier
 │   │   ├── storage.js       # Encrypted vault (folders, source tracking)
-│   │   ├── markdown.js      # marked + DOMPurify (MD & HTML modes)
+│   │   ├── project.js       # Folder-project adapter (local / Yandex Disk)
+│   │   ├── markdown.js      # marked + DOMPurify (MD & HTML modes, image src resolver)
 │   │   ├── yougile.js       # YouGile API v2 client (projectId/boardId)
-│   │   ├── yandex.js        # Yandex Disk backup/restore
+│   │   ├── yandex.js        # Yandex Disk backup/restore + project listing
 │   │   ├── syncEngine.js    # Pure sync logic (hash-based conflict resolution)
 │   │   ├── components/
+│   │   │   ├── ProjectDialog.vue # Open/save a folder project (local or Yandex)
 │   │   │   ├── SyncDialog.vue   # YouGile sync UI + project import
 │   │   │   └── BackupDialog.vue # Yandex Disk backup/restore UI
 │   │   └── styles.css
@@ -146,10 +159,17 @@ for the live YouGile API integration test (11/11 steps passing).
 1. **Create notes** — click `+ Note` in the sidebar; pick a folder from the dropdown.
 2. **Format** — use the toolbar (headings, bold, lists, tasks, code) or write Markdown directly.
 3. **Switch MD / HTML** — click `MD` or `</>` in the editor top bar.
-4. **Add a secret** — type `pass:my-secret`. Encryption auto-enables; set a master password.
-5. **Kanban view** — click the board icon on the sidebar header to switch between tree and Kanban.
-6. **Backup** — click the 💾 icon, sign in to Yandex Disk, then Backup.
-7. **Sync** — click the ☁ icon, paste your YouGile API token + company ID. A sync runs
+4. **Add an image** — click 🖼 in the format toolbar to pick a file, or paste/drop an image
+   into the editor. In project mode the image lands in `attachments/` and the markdown
+   references it by relative path; in vault mode it's embedded as a `data:` URL.
+5. **Add a secret** — type `pass:my-secret`. Encryption auto-enables; set a master password.
+6. **Kanban view** — click the board icon on the sidebar header to switch between tree and Kanban.
+7. **Open a project** — click `📂 Project` in the top bar. Pick a local folder (native picker
+   in the desktop build, File System Access API in Chromium browsers) or sign into Yandex
+   Disk and open a cloud folder. Notes become `.md` files; saves write straight to disk;
+   renaming a note renames the file. Close the project to return to the localStorage vault.
+8. **Backup** — click the 💾 icon, sign in to Yandex Disk, then Backup.
+9. **Sync** — click the ☁ icon, paste your YouGile API token + company ID. A sync runs
    automatically; press `Sync now` to run again. Use `📂 Projects` to import other YouGile
    projects as notes.
 
