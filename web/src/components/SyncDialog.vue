@@ -98,6 +98,14 @@
         <button @click="$emit('close')">Close</button>
       </div>
     </div>
+
+    <!-- Conflict resolver modal — shown when sync detects both-sides-changed notes -->
+    <ConflictResolver
+      v-if="pendingSync"
+      :conflicts="pendingSync.conflicts"
+      @resolved="onConflictsResolved"
+      @cancel="onConflictsCancel"
+    />
   </div>
 </template>
 
@@ -105,8 +113,16 @@
 import { ref, onMounted } from 'vue'
 import { getAllNotes, saveNote, getSettings, saveSettings, createNote, findByYouGileSource } from '../storage.js'
 import * as yg from '../yougile.js'
+import { importDescriptionImages, embedImagesForExport } from '../yougileImages.js'
+import { getAdapter } from '../project.js'
+import ConflictResolver from './ConflictResolver.vue'
 
 const emit = defineEmits(['close', 'toast', 'synced'])
+
+// Pending sync state — when conflicts are detected in Pass 1, we stash
+// the ops + metadata here and surface the resolver modal. After the user
+// resolves (or cancels), this is cleared.
+const pendingSync = ref(null)
 
 const token = ref(getSettings().ygToken || '')
 const companyId = ref(getSettings().ygCompanyId || '')
@@ -174,7 +190,6 @@ async function createKey(cId) {
 async function syncNow() {
   syncing.value = true
   logs.value = []
-  let madeChanges = false
   try {
     const tk = getSettings().ygToken
     logs.value.push('Preparing YouGile container…')
@@ -187,11 +202,14 @@ async function syncNow() {
     const hashMap = settings.ygHashMap || {}
 
     const notes = getAllNotes()
-    let pushed = 0, pulled = 0, created = 0, conflicts = 0, imported = 0
+
+    // ---------- Pass 1: collect work, detect conflicts --------------------
+    // Everything is collected as ops first; if any conflicts exist, we
+    // pause and surface them to the user before applying anything.
+    const ops = []   // {kind:'push'|'pull'|'create'|'import'|'skip', note?, task?}
+    const conflicts = [] // mirrors ops.conflict with the data the resolver needs
 
     for (const note of notes) {
-      // Only sync notes in root or the Obsidian Notes folder — never re-sync
-      // notes imported from other YouGile projects (those have their own source).
       if (note.source === 'yougile' && note.sourceProjectId !== settings.ygObsProjectId) continue
       const taskId = taskMap[note.id]
       const localHash = await sha256(note.content)
@@ -204,61 +222,154 @@ async function syncNow() {
           const remoteChanged = remoteHash !== lastHash
           if (!localChanged && !remoteChanged) continue
           if (localChanged && !remoteChanged) {
-            await yg.updateTask(tk, taskId, note.name, note.content)
-            hashMap[note.id] = localHash; pushed++
-            logs.value.push(`Pushed "${note.name}".`)
-            madeChanges = true
+            ops.push({ kind: 'push', note, taskId })
           } else if (remoteChanged && !localChanged) {
-            saveNote({ ...note, content: task.description })
-            hashMap[note.id] = remoteHash; pulled++
-            logs.value.push(`Pulled "${note.name}".`)
-            madeChanges = true
+            ops.push({ kind: 'pull', note, taskId, task })
           } else {
-            saveNote({ ...note, content: task.description })
-            hashMap[note.id] = remoteHash; conflicts++
-            logs.value.push(`Conflict on "${note.name}" — kept YouGile version.`)
-            madeChanges = true
+            // Conflict — defer until user resolves.
+            conflicts.push({
+              noteId: note.id,
+              noteName: note.name,
+              noteFolder: note.folder || '',
+              localContent: note.content,
+              remoteContent: task.description || '',
+              taskId,
+            })
+            ops.push({ kind: 'conflict', note, taskId, task, conflictIndex: conflicts.length - 1 })
           }
         } catch (e) {
           logs.value.push(`Error on "${note.name}": ${e.message}`)
         }
       } else {
-        const newId = await yg.createTask(tk, columnId, note.name, note.content)
-        taskMap[note.id] = newId
-        hashMap[note.id] = localHash
-        created++
-        logs.value.push(`Created task for "${note.name}".`)
-        madeChanges = true
+        ops.push({ kind: 'create', note })
       }
     }
 
-    // Import remote-only tasks as new notes (the main "Obsidian Notes" column)
+    // Import remote-only tasks as new notes.
     const knownIds = Object.values(taskMap)
     for (const task of remoteTasks) {
       if (knownIds.includes(task.id)) continue
-      const note = createNote(task.title || 'Untitled', task.description || '')
-      taskMap[note.id] = task.id
-      hashMap[note.id] = await sha256(task.description || '')
-      pulled++
-      logs.value.push(`Imported task "${task.title}" as a note.`)
-      madeChanges = true
+      ops.push({ kind: 'import', task })
     }
 
-    saveSettings({
-      ...settings,
-      ygTaskMap: taskMap,
-      ygHashMap: hashMap,
-      ygObsProjectId: settings.ygObsProjectId,
-      ygObsColumnId: columnId,
-    })
-    lastReport.value = { pushed, pulled, created, conflicts, imported, errors: 0 }
-    emit('toast', `Sync done: ${pushed}↑ ${pulled}↓ ${created}+`)
-    if (madeChanges) emit('synced')
+    // ---------- Pass 2: if conflicts, pause for resolution ---------------
+    if (conflicts.length > 0) {
+      logs.value.push(`Found ${conflicts.length} conflict(s) — opening resolver…`)
+      pendingSync.value = { ops, conflicts, taskMap, hashMap, settings, columnId }
+      syncing.value = false
+      return
+    }
+
+    // ---------- Pass 3: apply ops ----------------------------------------
+    await applySyncOps(ops, { taskMap, hashMap, settings, columnId })
   } catch (e) {
     logs.value.push('Sync failed: ' + e.message)
     emit('toast', 'Sync failed: ' + e.message)
+    syncing.value = false
   }
+}
+
+/**
+ * Apply a list of sync ops (after conflict resolution, if any).
+ * `conflictResolutions` is a Map<noteId, {action, mergedContent?}> from
+ * the ConflictResolver; when present, 'conflict' ops use it instead of
+ * the default remote-wins policy.
+ */
+async function applySyncOps(ops, { taskMap, hashMap, settings, columnId }, conflictResolutions = null) {
+  syncing.value = true
+  const tk = settings.ygToken
+  const adapter = getAdapter()
+  let pushed = 0, pulled = 0, created = 0, conflicts = 0, imported = 0
+  let madeChanges = false
+
+  for (const op of ops) {
+    try {
+      if (op.kind === 'push') {
+        const desc = await embedImagesForExport(op.note.content, { adapter })
+        await yg.updateTask(tk, op.taskId, op.note.name, desc)
+        hashMap[op.note.id] = await sha256(op.note.content)
+        pushed++; madeChanges = true
+        logs.value.push(`Pushed "${op.note.name}".`)
+      } else if (op.kind === 'pull') {
+        const note = op.note
+        const imported = await importDescriptionImages(op.task.description || '', { adapter })
+        saveNote({ ...note, content: imported.content })
+        hashMap[note.id] = await sha256(imported.content)
+        pulled++; madeChanges = true
+        logs.value.push(`Pulled "${note.name}".`)
+      } else if (op.kind === 'create') {
+        const desc = await embedImagesForExport(op.note.content, { adapter })
+        const newId = await yg.createTask(tk, columnId, op.note.name, desc)
+        taskMap[op.note.id] = newId
+        hashMap[op.note.id] = await sha256(op.note.content)
+        created++; madeChanges = true
+        logs.value.push(`Created task for "${op.note.name}".`)
+      } else if (op.kind === 'import') {
+        const importedDesc = await importDescriptionImages(op.task.description || '', { adapter })
+        const note = createNote(op.task.title || 'Untitled', importedDesc.content)
+        taskMap[note.id] = op.task.id
+        hashMap[note.id] = await sha256(importedDesc.content)
+        pulled++; madeChanges = true
+        logs.value.push(`Imported task "${op.task.title}" as a note.`)
+      } else if (op.kind === 'conflict') {
+        const resolution = conflictResolutions?.get(op.note.id) || { action: 'pull' }
+        if (resolution.action === 'push') {
+          const desc = await embedImagesForExport(op.note.content, { adapter })
+          await yg.updateTask(tk, op.taskId, op.note.name, desc)
+          hashMap[op.note.id] = await sha256(op.note.content)
+          pushed++
+          logs.value.push(`Conflict on "${op.note.name}" — pushed local.`)
+        } else if (resolution.action === 'pull') {
+          const imported = await importDescriptionImages(op.task.description || '', { adapter })
+          saveNote({ ...op.note, content: imported.content })
+          hashMap[op.note.id] = await sha256(imported.content)
+          pulled++
+          logs.value.push(`Conflict on "${op.note.name}" — kept YouGile version.`)
+        } else if (resolution.action === 'merge') {
+          const merged = resolution.mergedContent ?? ''
+          saveNote({ ...op.note, content: merged })
+          const desc = await embedImagesForExport(merged, { adapter })
+          await yg.updateTask(tk, op.taskId, op.note.name, desc)
+          hashMap[op.note.id] = await sha256(merged)
+          pushed++
+          logs.value.push(`Conflict on "${op.note.name}" — applied merge.`)
+        } else {
+          conflicts++
+          logs.value.push(`Conflict on "${op.note.name}" — skipped.`)
+        }
+        madeChanges = true
+      }
+    } catch (e) {
+      logs.value.push(`Error on "${op.note?.name || op.task?.title}": ${e.message}`)
+    }
+  }
+
+  saveSettings({
+    ...settings,
+    ygTaskMap: taskMap,
+    ygHashMap: hashMap,
+    ygObsProjectId: settings.ygObsProjectId,
+    ygObsColumnId: columnId,
+  })
+  lastReport.value = { pushed, pulled, created, conflicts, imported, errors: 0 }
+  emit('toast', `Sync done: ${pushed}↑ ${pulled}↓ ${created}+`)
+  if (madeChanges) emit('synced')
   syncing.value = false
+  pendingSync.value = null
+}
+
+// ConflictResolver result handler.
+async function onConflictsResolved(resolutions) {
+  if (!pendingSync.value) return
+  const map = new Map(resolutions.map(r => [r.noteId, r]))
+  const { ops, taskMap, hashMap, settings, columnId } = pendingSync.value
+  await applySyncOps(ops, { taskMap, hashMap, settings, columnId }, map)
+}
+
+function onConflictsCancel() {
+  pendingSync.value = null
+  logs.value.push('Sync cancelled by user.')
+  emit('toast', 'Sync cancelled.')
 }
 
 async function refreshProjects() {
@@ -297,10 +408,15 @@ async function importProject(p) {
     const tasks = await yg.listTasksForProject(tk, p.id)
     const folder = `YouGile/${p.title}`
     let count = 0
+    let imagesDownloaded = 0
+    const adapter = getAdapter()
     for (const t of tasks) {
       // Dedupe by YouGile source id
       const existing = findByYouGileSource(p.id, t.id)
-      const body = t.description || ''
+      // Localise every image URL in the incoming description.
+      const imported = await importDescriptionImages(t.description || '', { adapter })
+      imagesDownloaded += imported.downloaded
+      const body = imported.content
       if (existing) {
         if (existing.content !== body) {
           saveNote({ ...existing, content: body, name: t.title || existing.name })
@@ -318,7 +434,9 @@ async function importProject(p) {
       }
     }
     p.imported = true
-    emit('toast', `Imported ${count} new task(s) from "${p.title}".`)
+    const parts = [`Imported ${count} new task(s) from "${p.title}".`]
+    if (imagesDownloaded > 0) parts.push(`${imagesDownloaded} image(s) localised.`)
+    emit('toast', parts.join(' '))
     emit('synced')
   } catch (e) {
     emit('toast', 'Import failed: ' + e.message)

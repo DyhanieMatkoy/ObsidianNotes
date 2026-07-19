@@ -277,6 +277,10 @@ export function isProjectOpen() { return project.mode !== 'vault' && _adapter !=
 
 export function projectKind() { return _adapter?.kind || null }
 
+/** Expose the active adapter so other modules (e.g. SyncDialog's image
+ *  import) can read/write project files. Returns null in vault mode. */
+export function getAdapter() { return _adapter }
+
 /** Open a local folder project (picker). Returns true on success. */
 export async function openLocalProject() {
   let adapter = null
