@@ -14,6 +14,7 @@ const fsp = require('fs/promises')
 const path = require('path')
 const { registerSftpHandlers } = require('./sftp.js')
 const { registerProfileHandlers } = require('./profiles.js')
+const { registerDocuments } = require('./documents-ipc.js')
 
 const VITE_URL = process.env.VITE_DEV_SERVER_URL || 'http://localhost:5173'
 
@@ -72,6 +73,8 @@ function createWindow() {
 
 app.whenReady().then(() => {
   registerFsHandlers()
+  registerDocuments({ app, ipcMain, dialog, shell, getWindow: () => mainWindow,
+    getRoot: () => projectRoot, setRoot: root => { projectRoot = root } })
   registerProfileHandlers(ipcMain, app)
   registerSftpHandlers(ipcMain)
   createWindow()

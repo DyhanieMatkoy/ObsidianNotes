@@ -167,6 +167,7 @@
                 <button class="btn-sm" @click="mode = mode === 'edit' ? 'preview' : 'edit'">
                   {{ mode === 'edit' ? '👁 Preview' : '✎ Edit' }}
                 </button>
+                <button v-if="desktopAvailable" class="btn-sm" @click="exportCurrentDocx" :disabled="docxBusy">{{ docxBusy ? '…' : 'DOCX' }}</button>
                 <button class="btn-primary btn-sm" @click="saveNote" :disabled="!dirty">
                   {{ saving ? '…' : '✓ Save' }}
                 </button>
@@ -306,12 +307,62 @@ import BurgerMenu from './components/BurgerMenu.vue'
 import ProfileSwitcher from './components/ProfileSwitcher.vue'
 import { profilesState, flushProfile } from './profiles.js'
 import { activity, withActivity } from './activity.js'
-import { closeProject } from './project.js'
+import { closeProject, openLaunchedProject } from './project.js'
 import {
   project, isProjectOpen, listProjectNotes, readProjectFile,
   writeProjectFile, deleteProjectFile, insertProjectImage, resolveImageUrl,
   joinPath, dirname, sanitizeFileName, reopenLastProject,
 } from './project.js'
+
+const desktopAvailable = !!window.desktop?.exportDocx
+const docxBusy = ref(false)
+async function exportCurrentDocx() {
+  if (!activeNote.value) { showToast('Выберите заметку.'); return }
+  if (activeNote.value.format === 'html') { showToast('Экспорт DOCX доступен для Markdown.'); return }
+  if (docxBusy.value) return
+  docxBusy.value = true
+  try {
+    let content = maskForDisplay(activeNote.value.content || '')
+    // Cloud project images must be materialized before the local converter runs.
+    if (project.mode === 'yandex') {
+      content = await resolveImageSources(content, activeNote.value._path || '', async src => {
+        const url = await resolveImageUrl(src, activeNote.value._path || '')
+        if (!url || url === src) return src
+        const blob = await (await fetch(url)).blob()
+        return await new Promise((resolve, reject) => {
+          const reader = new FileReader()
+          reader.onload = () => resolve(reader.result)
+          reader.onerror = reject
+          reader.readAsDataURL(blob)
+        })
+      })
+    }
+    const result = await window.desktop.exportDocx({
+      content, name: activeNote.value.name,
+      relativePath: project.mode === 'local' ? activeNote.value._path : null,
+    })
+    if (result) { showToast('DOCX сохранён: ' + result.path); await window.desktop.revealDocx() }
+  } catch (e) { alert('Не удалось создать DOCX:\n' + e.message) }
+  finally { docxBusy.value = false }
+}
+let removeLaunchListener
+let launchChain = Promise.resolve()
+function processDocumentLaunches() {
+  launchChain = launchChain.then(async () => {
+    let request
+    while ((request = await window.desktop.takeDocumentLaunch())) {
+      try {
+        await prepareContextChange()
+        const opened = await window.desktop.openDocumentLaunch(request.file)
+        openLaunchedProject(opened.root)
+        await onProjectOpened()
+        await selectNote(opened.name)
+        if (request.action === 'export') await exportCurrentDocx()
+      } catch (e) { alert('Не удалось открыть документ:\n' + e.message) }
+    }
+  }).catch(e => alert(e.message))
+  return launchChain
+}
 
 // ---- state ----
 const emit = defineEmits(['context-change'])
@@ -744,7 +795,8 @@ async function operationImpl_saveNote() {
       const oldPath = activeNote.value._path || ''
       const folder = dirname(oldPath)
       const rawName = (activeNote.value.name || 'untitled').trim() || 'untitled'
-      const newName = sanitizeFileName(rawName.endsWith('.md') ? rawName : rawName + '.md')
+      const extension = /\.markdown$/i.test(oldPath) ? '.markdown' : '.md'
+      const newName = sanitizeFileName(/\.(md|markdown)$/i.test(rawName) ? rawName : rawName + extension)
       const newPath = joinPath(folder, newName)
       let body = activeNote.value.content
       if (activeNote.value.encrypted && sessionKey.value) {
@@ -974,6 +1026,24 @@ async function operationImpl_onBurgerAction(name) {
     case 'ssh-sync':
       sshSyncOpen.value = true
       break
+    case 'export-docx':
+      await exportCurrentDocx()
+      break
+    case 'docx-template':
+    case 'docx-template-copy':
+    case 'docx-template-default':
+      try {
+        const result = await window.desktop.docxTemplate(name === 'docx-template' ? 'choose' : name === 'docx-template-copy' ? 'copy' : 'default')
+        if (result) showToast('Шаблон DOCX: ' + result)
+      } catch (e) { alert(e.message) }
+      break
+    case 'explorer-install':
+    case 'explorer-remove':
+      try {
+        await window.desktop.explorerCommands(name === 'explorer-remove')
+        showToast(name === 'explorer-remove' ? 'Команды Проводника удалены.' : 'Команды добавлены. В Windows 11: «Показать дополнительные параметры».')
+      } catch (e) { alert(e.message) }
+      break
     case 'save-as':
       await saveAsCurrentNote()
       break
@@ -1155,6 +1225,11 @@ watch(viewMode, (v) => saveSettings({ ...getSettings(), viewMode: v }))
 
 onMounted(async () => {
   window.addEventListener('keydown', onKeyDown)
+  if (desktopAvailable) {
+    removeLaunchListener = window.desktop.onDocumentLaunch(processDocumentLaunches)
+    await processDocumentLaunches()
+    if (isProjectOpen()) return
+  }
   // Try to reopen the last-used project (only Yandex can fully restore).
   try {
     const ok = await reopenLastProject()
@@ -1168,6 +1243,7 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
+  removeLaunchListener?.()
   window.removeEventListener('keydown', onKeyDown)
 })
 </script>

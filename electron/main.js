@@ -10,6 +10,7 @@ const fsp = require('fs/promises')
 const path = require('path')
 const { registerSftpHandlers } = require('./sftp.js')
 const { registerProfileHandlers } = require('./profiles.js')
+const { registerDocuments } = require('./documents-ipc.js')
 
 // Restrict fs operations to a single user-picked root folder, so the
 // renderer cannot read/write arbitrary files outside the project.
@@ -72,6 +73,8 @@ function createWindow() {
 
 app.whenReady().then(() => {
   registerFsHandlers()
+  registerDocuments({ app, ipcMain, dialog, shell, getWindow: () => mainWindow,
+    getRoot: () => projectRoot, setRoot: root => { projectRoot = root } })
   registerProfileHandlers(ipcMain, app)
   registerSftpHandlers(ipcMain)
   createWindow()

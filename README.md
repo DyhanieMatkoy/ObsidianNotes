@@ -10,6 +10,10 @@ secrets, **Yandex Disk backup**, **two-way YouGile sync**, and **self-hosted ser
 | **Windows** | Electron | `build-exe.ps1` | `dist_windows/Obsidian Notes.exe` + portable ZIP |
 | **Android** | WebView host | `build-apk.ps1` | `obsidian-notes.apk` |
 
+## DOCX export and Windows Explorer
+
+Windows desktop: export the current Markdown note to DOCX using a bundled converter and a customizable Word reference template. Add/remove per-user Explorer commands from the ☰ menu. See [Russian usage guide](docs/DOCX_EXPORT.md).
+
 ## Features
 
 ### Vault & editing

@@ -9,7 +9,8 @@
     "dev": "node scripts/dev.js",
     "pack": "electron-builder --dir",
     "dist": "electron-builder --win nsis portable",
-    "dist:installer": "electron-builder --win nsis"
+    "dist:installer": "electron-builder --win nsis",
+    "test:documents": "node --test test/documents.test.js"
   },
   "build": {
     "appId": "com.obsidiannotes.desktop",
@@ -23,13 +24,28 @@
       "profiles.js",
       "sftp.js",
       "renderer/**/*",
-      "build/icon.png"
+      "build/icon.png",
+      "docx.js",
+      "documents-ipc.js",
+      "explorer.js",
+      "templates/**/*",
+      "vendor/**/*"
     ],
     "win": {
       "icon": "build/icon.png",
       "target": [
-        { "target": "nsis", "arch": ["x64"] },
-        { "target": "portable", "arch": ["x64"] }
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
       ]
     },
     "nsis": {
@@ -42,7 +58,11 @@
     },
     "portable": {
       "artifactName": "ObsidianNotes-Portable-${version}.exe"
-    }
+    },
+    "asarUnpack": [
+      "vendor/**/*",
+      "templates/**/*"
+    ]
   },
   "devDependencies": {
     "electron": "^33.2.1",

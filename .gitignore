@@ -78,3 +78,7 @@ test-results.txt
 .env.*.local
 secrets.json
 google-services.json
+
+# Downloaded Pandoc runtime (included in Windows distribution)
+electron/vendor/
+dist_windows/resources/app/vendor/

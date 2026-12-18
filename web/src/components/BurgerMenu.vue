@@ -66,6 +66,15 @@
           </button>
         </div>
 
+        <div v-if="desktopAvailable" class="burger-section">
+          <button class="burger-item" @click="run('export-docx')">Экспорт в DOCX…</button>
+          <button class="burger-item" @click="run('docx-template')">Выбрать шаблон DOCX…</button>
+          <button class="burger-item" @click="run('docx-template-copy')">Сохранить стандартный шаблон…</button>
+          <button class="burger-item" @click="run('docx-template-default')">Вернуть стандартный шаблон</button>
+          <button class="burger-item" @click="run('explorer-install')">Добавить команды Проводника</button>
+          <button class="burger-item" @click="run('explorer-remove')">Удалить команды Проводника</button>
+        </div>
+
         <div class="burger-section">
           <button class="burger-item" @click="run('export-settings')">
             <span class="ic">⬇</span><span>Export settings…</span>
@@ -101,6 +110,7 @@ const emit = defineEmits([
   'action',  // generic action name (string) — App.vue switches on it
 ])
 
+const desktopAvailable = !!window.desktop?.exportDocx
 const open = ref(false)
 const rootRef = ref(null)
 

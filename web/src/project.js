@@ -106,7 +106,7 @@ function electronAdapter(rootPath) {
           if (e.isDir) {
             if (e.name === ATTACHMENTS_DIR || e.name.startsWith('.')) continue
             await walk(child)
-          } else if (extOf(e.name) === 'md') {
+          } else if (['md', 'markdown'].includes(extOf(e.name))) {
             out.push({
               path: normSlash(child.slice(rootPath.length)),
               name: stripExt(e.name),
@@ -281,6 +281,11 @@ export function projectKind() { return _adapter?.kind || null }
 /** Expose the active adapter so other modules (e.g. SyncDialog's image
  *  import) can read/write project files. Returns null in vault mode. */
 export function getAdapter() { return _adapter }
+
+/** Open a folder already authorized by the Electron launch handler. */
+export function openLaunchedProject(rootPath) {
+  _setAdapter('local', electronAdapter(rootPath), basename(rootPath), rootPath, '')
+}
 
 /** Open a local folder project (picker). Returns true on success. */
 export async function openLocalProject() {

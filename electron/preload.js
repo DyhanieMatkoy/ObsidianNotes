@@ -21,6 +21,17 @@
 const { contextBridge, ipcRenderer } = require('electron')
 
 contextBridge.exposeInMainWorld('desktop', {
+  takeDocumentLaunch: () => ipcRenderer.invoke('documents:takeLaunch'),
+  openDocumentLaunch: file => ipcRenderer.invoke('documents:openLaunch', file),
+  onDocumentLaunch: callback => {
+    const listener = () => callback()
+    ipcRenderer.on('documents:launch', listener)
+    return () => ipcRenderer.removeListener('documents:launch', listener)
+  },
+  exportDocx: request => ipcRenderer.invoke('documents:export', request),
+  docxTemplate: action => ipcRenderer.invoke('documents:template', action),
+  revealDocx: () => ipcRenderer.invoke('documents:reveal'),
+  explorerCommands: remove => ipcRenderer.invoke('documents:explorer', remove),
   platform: process.platform,
   isElectron: true,
   profilesList: () => ipcRenderer.invoke('profiles:list'),

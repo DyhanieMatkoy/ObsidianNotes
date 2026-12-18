@@ -1,4 +1,4 @@
-# ============================================================
+﻿# ============================================================
 # Build the Obsidian Notes Windows desktop app (.exe) - MANUAL
 #
 # This bypasses electron-builder (which fails on winCodeSign
@@ -43,6 +43,10 @@ $ELECTRON   = Join-Path $ROOT 'electron'
 $OUT_DIR    = Join-Path $ROOT 'dist_windows'
 $ZIP_OUT    = Join-Path $ROOT 'ObsidianNotes-Windows.zip'
 $TMP_DIST   = Join-Path $env:TEMP "obsidian_notes_dist_$(Get-Random)"
+
+# Verify all recursive cleanup destinations before invoking build cleanup.
+if ([IO.Path]::GetFullPath($OUT_DIR) -ne [IO.Path]::GetFullPath((Join-Path $ROOT 'dist_windows'))) { throw 'Unexpected output directory' }
+if (-not [IO.Path]::GetFullPath($TMP_DIST).StartsWith([IO.Path]::GetFullPath($env:TEMP)) -or -not (Split-Path $TMP_DIST -Leaf).StartsWith('obsidian_notes_dist_')) { throw 'Unexpected temporary directory' }
 
 function Check-Step($name, $exitCode) {
     if ([int]$exitCode -ne 0) {
@@ -90,6 +94,8 @@ Write-Host " Building Obsidian Notes Windows app (manual packaging)" -Foreground
 Write-Host " Root:     $ROOT"
 Write-Host " Electron: $ELECTRON"
 Write-Host "============================================================" -ForegroundColor Cyan
+
+& (Join-Path $ROOT 'scripts\setup-docx.ps1')
 
 # --- step 0: rebuild Vue bundle into clean temp dir ---
 if (-not $SkipWebBuild) {
@@ -168,6 +174,13 @@ Copy-Item -Force (Join-Path $ELECTRON 'main.js') $appDir
 Copy-Item -Force (Join-Path $ELECTRON 'preload.js') $appDir
 Copy-Item -Force (Join-Path $ELECTRON 'sftp.js') $appDir
 Copy-Item -Force (Join-Path $ELECTRON 'profiles.js') $appDir
+
+foreach ($module in @('docx.js', 'documents-ipc.js', 'explorer.js')) {
+    Copy-Item -LiteralPath (Join-Path $ELECTRON $module) -Destination $appDir -Force
+}
+foreach ($folder in @('vendor', 'templates')) {
+    Copy-RealFiles (Join-Path $ELECTRON $folder) (Join-Path $appDir $folder)
+}
 
 # package.json (must be present so Electron knows the main entry)
 $pkg = Get-Content (Join-Path $ELECTRON 'package.json') -Raw | ConvertFrom-Json
