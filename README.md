@@ -14,6 +14,10 @@ secrets, **Yandex Disk backup**, **two-way YouGile sync**, and **self-hosted ser
 
 Windows desktop: export the current Markdown note to DOCX using a bundled converter and a customizable Word reference template. Add/remove per-user Explorer commands from the ☰ menu. See [Russian usage guide](docs/DOCX_EXPORT.md).
 
+## Project wiki on Yandex Disk
+
+Publish selected Markdown pages and embedded images with persistent page links from the ☰ menu. The customer reader is deployed at https://abitek.su:18443/wiki/. See [publishing and server guide](docs/WIKI.md).
+
 ## Features
 
 ### Vault & editing

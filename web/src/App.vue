@@ -277,6 +277,7 @@
       </div>
     </div>
 
+    <WikiPublishDialog v-if="wikiOpen" :notes="notes" @close="wikiOpen = false" />
     <BackupDialog v-if="backupOpen" @close="backupOpen = false" @toast="showToast" />
     <SyncDialog v-if="syncOpen" @close="syncOpen = false" @toast="showToast" @synced="onSynced" />
     <SshSyncDialog v-if="sshSyncOpen" @close="sshSyncOpen = false" @toast="showToast" @synced="onSynced" />
@@ -298,6 +299,8 @@ import { getAllNotes, getNote, saveNote as persistNote, deleteNote, createNote, 
 import { deriveKey, encrypt, decrypt, VERIFIER_PLAINTEXT, newSalt } from './crypto.js'
 import { hasPlaintextSecret, extractSecrets, maskForDisplay, encryptSecrets, decryptSecrets } from './secrets.js'
 import { renderMarkdown, renderHtml, parseMetadata, readFrontMatterFlag, setFrontMatterFlag, resolveImageSources } from './markdown.js'
+import WikiPublishDialog from './components/WikiPublishDialog.vue'
+import { renameWikiPage } from './wikiState.js'
 import BackupDialog from './components/BackupDialog.vue'
 import SyncDialog from './components/SyncDialog.vue'
 import SshSyncDialog from './components/SshSyncDialog.vue'
@@ -409,6 +412,7 @@ const passwordInput = ref('')
 const passwordConfirm = ref('')
 const passwordError = ref('')
 
+const wikiOpen = ref(false)
 const backupOpen = ref(false)
 const syncOpen = ref(false)
 const sshSyncOpen = ref(false)
@@ -805,6 +809,7 @@ async function operationImpl_saveNote() {
       }
       await writeProjectFile(newPath, body)
       if (newPath !== oldPath && oldPath) {
+        await renameWikiPage(oldPath, newPath)
         try { await deleteProjectFileSafe(oldPath) } catch {}
         activeNote.value._path = newPath
         activeNote.value.id = newPath
@@ -998,6 +1003,14 @@ function onOpenYougileFromProject() {
   syncOpen.value = true
 }
 
+async function prepareWikiPublication() {
+  try {
+    if (dirty.value) { await saveNote(); if (dirty.value) return }
+    await flushProfile()
+    wikiOpen.value = true
+  } catch (e) { showToast(e.message) }
+}
+
 // ---- burger menu dispatcher ---------------------------------------------
 // Single switch-yard for every top-bar command. Export/import prompts the
 // user with confirm/replace warnings before mutating localStorage.
@@ -1016,6 +1029,9 @@ async function operationImpl_onBurgerAction(name) {
       break
     case 'open-project':
       projectDialogOpen.value = true
+      break
+    case 'wiki-publish':
+      await prepareWikiPublication()
       break
     case 'backup':
       backupOpen.value = true

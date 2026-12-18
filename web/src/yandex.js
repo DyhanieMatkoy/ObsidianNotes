@@ -29,9 +29,29 @@ async function apiCall(path, token, method = 'GET', body = null) {
   if (!res.ok) {
     let msg = `HTTP ${res.status}`
     try { msg = JSON.parse(raw).message || msg } catch {}
-    throw new Error(msg)
+    const error = new Error(msg)
+    error.status = res.status
+    throw error
   }
   return raw ? JSON.parse(raw) : {}
+}
+
+export async function getResource(token, path) {
+  return apiCall(`?path=${encodeURIComponent(path)}`, token)
+}
+
+export async function publishResource(token, path) {
+  await apiCall(`/disk/resources/publish?path=${encodeURIComponent(path)}`, token, 'PUT')
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const resource = await getResource(token, path)
+    if (resource.public_url) return resource.public_url
+    await new Promise(resolve => setTimeout(resolve, 300))
+  }
+  throw new Error('Я.Диск ещё не выдал публичную ссылку. Повторите публикацию.')
+}
+
+export async function unpublishResource(token, path) {
+  await apiCall(`/disk/resources/unpublish?path=${encodeURIComponent(path)}`, token, 'PUT')
 }
 
 export async function verifyToken(token) {
