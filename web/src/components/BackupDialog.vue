@@ -60,6 +60,7 @@
 </template>
 
 <script setup>
+import { withActivity } from '../activity.js'
 import { ref } from 'vue'
 import { exportVault, importVault, getSettings, saveSettings } from '../storage.js'
 import * as yandex from '../yandex.js'
@@ -73,7 +74,8 @@ const busy = ref(false)
 const backups = ref([])
 const log = ref('')
 
-async function connect() {
+async function connect(...args) { return withActivity(() => operationImpl_connect(...args)) }
+async function operationImpl_connect() {
   busy.value = true
   try {
     const login = await yandex.verifyToken(token.value.trim())
@@ -102,7 +104,8 @@ function disconnect() {
   emit('toast', 'Disconnected.')
 }
 
-async function doBackup() {
+async function doBackup(...args) { return withActivity(() => operationImpl_doBackup(...args)) }
+async function operationImpl_doBackup() {
   busy.value = true
   log.value = 'Backing up…'
   try {
@@ -120,7 +123,8 @@ async function doBackup() {
   busy.value = false
 }
 
-async function doRestore() {
+async function doRestore(...args) { return withActivity(() => operationImpl_doRestore(...args)) }
+async function operationImpl_doRestore() {
   busy.value = true
   log.value = 'Downloading…'
   try {
@@ -137,11 +141,13 @@ async function doRestore() {
   busy.value = false
 }
 
-async function refreshBackups() {
+async function refreshBackups(...args) { return withActivity(() => operationImpl_refreshBackups(...args)) }
+async function operationImpl_refreshBackups() {
   backups.value = await yandex.listBackups(token.value.trim())
 }
 
-async function delBackup(path) {
+async function delBackup(...args) { return withActivity(() => operationImpl_delBackup(...args)) }
+async function operationImpl_delBackup(path) {
   try {
     await yandex.deleteBackup(token.value.trim(), path)
     await refreshBackups()

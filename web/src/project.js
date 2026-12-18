@@ -1,3 +1,4 @@
+import { profileStorage } from './profiles.js'
 /**
  * Project mode — open/save a folder (local filesystem or Yandex Disk) as a
  * set of `.md` files. Three interchangeable backends implement the same
@@ -362,12 +363,12 @@ const RECENT_KEY = 'obsidian_notes_recent_projects'
 const LAST_KEY = 'obsidian_notes_last_project'
 
 function _readRecent() {
-  try { return JSON.parse(localStorage.getItem(RECENT_KEY) || '[]') }
+  try { return JSON.parse(profileStorage.getItem(RECENT_KEY) || '[]') }
   catch { return [] }
 }
 
 function _writeRecent(list) {
-  localStorage.setItem(RECENT_KEY, JSON.stringify(list.slice(0, 10)))
+  profileStorage.setItem(RECENT_KEY, JSON.stringify(list.slice(0, 10)))
 }
 
 export function getRecentProjects() { return _readRecent() }
@@ -376,17 +377,17 @@ export function addRecentProject(entry) {
   const list = _readRecent().filter(p => p.id !== entry.id)
   list.unshift({ ...entry, openedAt: Date.now() })
   _writeRecent(list)
-  localStorage.setItem(LAST_KEY, entry.id)
+  profileStorage.setItem(LAST_KEY, entry.id)
 }
 
 export function removeRecentProject(id) {
   _writeRecent(_readRecent().filter(p => p.id !== id))
-  if (localStorage.getItem(LAST_KEY) === id) localStorage.removeItem(LAST_KEY)
+  if (profileStorage.getItem(LAST_KEY) === id) profileStorage.removeItem(LAST_KEY)
 }
 
 export function clearRecentProjects() {
   _writeRecent([])
-  localStorage.removeItem(LAST_KEY)
+  profileStorage.removeItem(LAST_KEY)
 }
 
 /**
@@ -395,7 +396,7 @@ export function clearRecentProjects() {
  * handles don't survive a reload, so those require the user to re-pick.
  */
 export async function reopenLastProject() {
-  const lastId = localStorage.getItem(LAST_KEY)
+  const lastId = profileStorage.getItem(LAST_KEY)
   if (!lastId) return false
   const entry = _readRecent().find(p => p.id === lastId)
   if (!entry) return false
@@ -449,7 +450,7 @@ export async function deleteProjectFile(rel) {
  */
 export async function insertProjectImage(file, notePath) {
   if (!_adapter) {
-    // Vault mode: embed as data URL so it persists in localStorage.
+    // Vault mode: embed as data URL so it persists in profileStorage.
     const dataUrl = await fileToDataUrl(file)
     return `![${file.name}](${dataUrl})`
   }

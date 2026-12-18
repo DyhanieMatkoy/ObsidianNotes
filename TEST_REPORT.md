@@ -1,15 +1,15 @@
-# Obsidian Notes — YouGile Sync Test Report
+# Obsidian Notes — Sync Test Report
 
-**Date:** 2026-07-19
+**Date:** 2026-09-02
 **Framework:** Vitest 2.1.9 + @vitest/coverage-v8
-**Total tests:** 70 · **Passing:** 70 · **Failing:** 0
-**Duration:** 3.74 s
+**Total tests:** 109 · **Passing:** 109 · **Failing:** 0
+**Duration:** ~2.6 s
 
 ## Result: ✅ ALL TESTS PASS
 
 ```
-Test Files  4 passed (4)
-     Tests  70 passed (70)
+Test Files  7 passed (7)
+     Tests  109 passed (109)
 ```
 
 ## Coverage — sync-critical modules
@@ -95,6 +95,44 @@ The core two-way sync logic, extracted into a pure module
 - Appends imported notes
 - Does not mutate input notes
 - Leaves create/update operations alone (they target remote)
+
+### 5. `sshSyncEngine.test.js` — 19 tests
+
+The pure engine behind the **self-hosted server sync** (HTTPS/SFTP transports):
+`syncKeyOf` + `buildSshSyncPlan` — full-note two-way sync with identity id
+mapping and tombstone-based delete propagation.
+
+- `syncKeyOf` — canonical form covers name/content/format/folder, ignores metadata
+- Steady state — everything skipped, hashMap untouched
+- One-sided changes — push (local edit) / pull (remote edit) with hash updates
+- New local note → `createRemote`; server-only note → `importRemote`
+- **Lost history recovery** — identical content re-learns the mapping; differing
+  content surfaces as a conflict instead of silently overwriting
+- Deletes — local delete → `deleteRemote`; remote tombstone → `deleteLocal`;
+  both deleted → `forget`; never-seen tombstones ignored
+- **Edit-vs-delete conflicts** — both directions (`edit-delete-remote`,
+  `edit-delete-local`) detected with correct local/remote content exposure
+- Data reset — local note whose remote record vanished is re-uploaded
+- Mixed batch — every op type produced correctly in one plan, hashMap updated
+  per-op, conflicting notes keep their old hash until resolved
+
+### 6. `sshSyncApi.test.js` — 7 tests
+
+The HTTP client for the self-hosted sync service, `fetch` fully mocked.
+
+- `normalizeBaseUrl` — trims whitespace and trailing slashes
+- `health` — sends the bearer token to `/api/health`
+- `listNotes` — returns the array as-is (tombstones included) and accepts
+  `{ notes: [...] }` wrapping
+- `putNote` — PUTs exactly the synced fields, URL-encodes the id, sets JSON headers
+- `deleteNote` — sends DELETE
+- Error path — surfaces the server's `error` message on failure
+
+### 7. `yougileImages.test.js` — 13 tests
+
+Image import/export between note descriptions and YouGile attachments
+(downloads remote image URLs into the project/vault, embeds local images
+for export). Predates this report; included in the totals above.
 
 ## How to run
 

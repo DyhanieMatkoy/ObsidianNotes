@@ -1,8 +1,8 @@
 # Obsidian Notes
 
 A cross-platform **Obsidian-like** markdown note-taking app with **end-to-end encryption** of
-secrets, **Yandex Disk backup**, and **two-way YouGile sync**. Three platforms share a single
-Vue.js codebase:
+secrets, **Yandex Disk backup**, **two-way YouGile sync**, and **self-hosted server sync
+(HTTPS/SFTP)**. Three platforms share a single Vue.js codebase:
 
 | Platform | Runtime | Build script | Output |
 |----------|---------|--------------|--------|
@@ -58,6 +58,25 @@ Vue.js codebase:
 - **Auto-sync on open** — when you open the sync dialog, it kicks off a sync automatically;
   the sidebar refreshes itself when sync completes.
 
+### ⇅ Self-hosted server sync (SSH)
+- Sync the whole vault two-way against **your own server** (e.g. `abitek.su`) — no third
+  party in the loop. Two interchangeable transports over one dataset:
+  - **HTTPS** — a tiny zero-dependency Node.js service (`server/`, deployed via SSH with the
+    bundled `deploy.sh` + systemd unit). Works on **all three platforms** (browser, Windows,
+    Android).
+  - **SFTP** — the Windows desktop build reads/writes the service's data file directly over
+    SSH (in-box `sftp.exe`, key-based auth, no extra dependencies).
+- Full note fidelity: name, body, folder, MD/HTML format — not just the body.
+- **Deletions propagate** — the server keeps tombstones; a note deleted on one device
+  disappears on the others after their next sync.
+- **Conflict handling** — SHA-256 hash per note (same scheme as YouGile sync); both-sides-
+  changed notes go through the conflict resolver (keep local / keep remote / merge / skip),
+  including edit-vs-delete conflicts.
+- Note content is stored on the server as-is (your server, your rules); `pass:` secrets stay
+  AES-GCM-encrypted end-to-end — the server never sees them in plaintext.
+- See **[server/README.md](server/README.md)** for the API, deployment, and the nginx/TLS
+  setup needed for browser access.
+
 ## Tech stack
 
 | Layer       | Technology                                              |
@@ -66,10 +85,10 @@ Vue.js codebase:
 | Markdown    | `marked` + `DOMPurify` (sanitised HTML)                |
 | Crypto      | Web Crypto API — AES-256-GCM + PBKDF2                  |
 | Persistence | `localStorage` vault (folder tree + per-note metadata) |
-| Sync        | YouGile REST API v2 (fetch); Yandex Disk REST API      |
+| Sync        | YouGile REST API v2 (fetch); Yandex Disk REST API; self-hosted sync service (HTTP + SFTP) |
 | Desktop     | Electron 33 (manual packaging, no electron-builder)    |
 | Mobile      | Android WebView host (no AndroidX, SDK-only build)     |
-| Tests       | Vitest (70 unit tests, 100% function coverage)         |
+| Tests       | Vitest (109 unit tests across 7 suites)                |
 
 ## Project structure
 
@@ -86,9 +105,12 @@ Vue.js codebase:
 │   │   ├── yougile.js       # YouGile API v2 client (projectId/boardId)
 │   │   ├── yandex.js        # Yandex Disk backup/restore + project listing
 │   │   ├── syncEngine.js    # Pure sync logic (hash-based conflict resolution)
+│   │   ├── sshSyncEngine.js # Pure two-way engine for the self-hosted sync
+│   │   ├── sshSyncApi.js    # HTTP client for the self-hosted sync service
 │   │   ├── components/
 │   │   │   ├── ProjectDialog.vue # Open/save a folder project (local or Yandex)
 │   │   │   ├── SyncDialog.vue   # YouGile sync UI + project import
+│   │   │   ├── SshSyncDialog.vue # Self-hosted sync UI (HTTPS/SFTP transport)
 │   │   │   └── BackupDialog.vue # Yandex Disk backup/restore UI
 │   │   └── styles.css
 │   ├── test/                # Vitest suites (crypto/secrets/yougile/syncEngine)
@@ -98,6 +120,7 @@ Vue.js codebase:
 │
 ├── electron/                # Electron desktop shell
 │   ├── main.js              # Single-instance, webSecurity off, loads renderer/
+│   ├── sftp.js              # SSH-sync SFTP transport (in-box OpenSSH client)
 │   ├── preload.js           # Minimal `desktop` IPC bridge
 │   └── package.json         # electron-builder config (optional; manual packaging used)
 │
@@ -106,6 +129,13 @@ Vue.js codebase:
 │   ├── assets/www/          # Built Vue bundle lands here
 │   ├── res/drawable/ic_launcher.png
 │   └── AndroidManifest.xml  # minSdk 21, targetSdk 34, INTERNET permission
+│
+├── server/                  # Self-hosted sync service (zero-dependency Node.js)
+│   ├── server.js            # HTTP API (GET/PUT/DELETE /api/notes, bearer token)
+│   ├── deploy.sh            # One-command SSH deploy (rsync + systemd)
+│   ├── obsidian-sync.service # systemd unit
+│   ├── integration-test.mjs # Two-device end-to-end check against a live service
+│   └── README.md            # API reference + deployment guide
 │
 ├── build-apk.ps1            # APK build pipeline (no Gradle / AndroidX)
 ├── build-exe.ps1            # Windows EXE build pipeline (manual Electron packaging)
@@ -147,12 +177,21 @@ Both scripts accept `-SkipWebBuild` to reuse an already-built `web/dist/`.
 
 ```bash
 cd web
-npm run test                # 70 unit tests across 4 suites
+npm run test                # 109 unit tests across 7 suites
 npm run test:coverage       # line + function coverage report
 ```
 
 See [TEST_REPORT.md](TEST_REPORT.md) for results and [YOUGILE_TEST_REPORT.md](YOUGILE_TEST_REPORT.md)
 for the live YouGile API integration test (11/11 steps passing).
+
+For the self-hosted sync there is also a two-device end-to-end check that runs
+against a live service instance:
+
+```bash
+cd server
+SYNC_TOKENS=testtoken123 PORT=18787 DATA_FILE=./data-it/sync.json node server.js &
+node integration-test.mjs   # create/import/edit/delete/conflict/steady-state
+```
 
 ## Using the app
 
@@ -169,9 +208,13 @@ for the live YouGile API integration test (11/11 steps passing).
    Disk and open a cloud folder. Notes become `.md` files; saves write straight to disk;
    renaming a note renames the file. Close the project to return to the localStorage vault.
 8. **Backup** — click the 💾 icon, sign in to Yandex Disk, then Backup.
-9. **Sync** — click the ☁ icon, paste your YouGile API token + company ID. A sync runs
+9. **Sync (YouGile)** — click the ☁ icon, paste your YouGile API token + company ID. A sync runs
    automatically; press `Sync now` to run again. Use `📂 Projects` to import other YouGile
    projects as notes.
+10. **Sync (your own server)** — ☰ menu → `Sync (server / SSH)`. Pick the **HTTPS** transport
+    (any platform; point it at your deployed service, e.g. `https://abitek.su`, and paste the
+    sync token) or **SFTP** (desktop only; host + SSH user + private key + the server's
+    `sync.json` path). `Sync now` runs a full two-way sync with conflict resolution.
 
 ## License
 

@@ -1,0 +1,31 @@
+# systemd unit for the Obsidian Notes sync service.
+#
+# Install (as root):
+#   cp obsidian-sync.service /etc/systemd/system/
+#   systemctl daemon-reload
+#   systemctl enable --now obsidian-sync
+#
+# The service runs as the dedicated `obsidian-sync` user and stores its
+# single JSON data file under /srv/obsidian-sync/data/sync.json.
+# Set your sync token in /etc/obsidian-sync.env (SYNC_TOKENS=...).
+
+[Unit]
+Description=Obsidian Notes sync service
+After=network.target
+
+[Service]
+Type=simple
+User=obsidian-sync
+Group=obsidian-sync
+WorkingDirectory=/srv/obsidian-sync
+EnvironmentFile=/etc/obsidian-sync.env
+ExecStart=/usr/bin/env node /srv/obsidian-sync/server.js
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/srv/obsidian-sync/data
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

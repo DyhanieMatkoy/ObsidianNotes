@@ -110,6 +110,7 @@
 </template>
 
 <script setup>
+import { withActivity } from '../activity.js'
 import { ref, onMounted } from 'vue'
 import { getAllNotes, saveNote, getSettings, saveSettings, createNote, findByYouGileSource } from '../storage.js'
 import * as yg from '../yougile.js'
@@ -166,7 +167,8 @@ function disconnect() {
   emit('toast', 'Disconnected.')
 }
 
-async function loadCompanies() {
+async function loadCompanies(...args) { return withActivity(() => operationImpl_loadCompanies(...args)) }
+async function operationImpl_loadCompanies() {
   try {
     companies.value = await yg.getCompanies(login.value, password.value)
     emit('toast', `Found ${companies.value.length} companies.`)
@@ -175,7 +177,8 @@ async function loadCompanies() {
   }
 }
 
-async function createKey(cId) {
+async function createKey(...args) { return withActivity(() => operationImpl_createKey(...args)) }
+async function operationImpl_createKey(cId) {
   try {
     const key = await yg.createKey(login.value, password.value, cId)
     token.value = key
@@ -187,7 +190,8 @@ async function createKey(cId) {
   }
 }
 
-async function syncNow() {
+async function syncNow(...args) { return withActivity(() => operationImpl_syncNow(...args)) }
+async function operationImpl_syncNow() {
   syncing.value = true
   logs.value = []
   try {
@@ -275,7 +279,8 @@ async function syncNow() {
  * the ConflictResolver; when present, 'conflict' ops use it instead of
  * the default remote-wins policy.
  */
-async function applySyncOps(ops, { taskMap, hashMap, settings, columnId }, conflictResolutions = null) {
+async function applySyncOps(...args) { return withActivity(() => operationImpl_applySyncOps(...args)) }
+async function operationImpl_applySyncOps(ops, { taskMap, hashMap, settings, columnId }, conflictResolutions = null) {
   syncing.value = true
   const tk = settings.ygToken
   const adapter = getAdapter()
@@ -359,7 +364,8 @@ async function applySyncOps(ops, { taskMap, hashMap, settings, columnId }, confl
 }
 
 // ConflictResolver result handler.
-async function onConflictsResolved(resolutions) {
+async function onConflictsResolved(...args) { return withActivity(() => operationImpl_onConflictsResolved(...args)) }
+async function operationImpl_onConflictsResolved(resolutions) {
   if (!pendingSync.value) return
   const map = new Map(resolutions.map(r => [r.noteId, r]))
   const { ops, taskMap, hashMap, settings, columnId } = pendingSync.value
@@ -372,7 +378,8 @@ function onConflictsCancel() {
   emit('toast', 'Sync cancelled.')
 }
 
-async function refreshProjects() {
+async function refreshProjects(...args) { return withActivity(() => operationImpl_refreshProjects(...args)) }
+async function operationImpl_refreshProjects() {
   loadingProjects.value = true
   try {
     const tk = getSettings().ygToken
@@ -401,7 +408,8 @@ async function refreshProjects() {
   loadingProjects.value = false
 }
 
-async function importProject(p) {
+async function importProject(...args) { return withActivity(() => operationImpl_importProject(...args)) }
+async function operationImpl_importProject(p) {
   p.importing = true
   try {
     const tk = getSettings().ygToken
@@ -444,7 +452,8 @@ async function importProject(p) {
   p.importing = false
 }
 
-async function sha256(text) {
+async function sha256(...args) { return withActivity(() => operationImpl_sha256(...args)) }
+async function operationImpl_sha256(text) {
   const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))
   return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('')
 }

@@ -1,13 +1,15 @@
 # Build instructions
 
 This document explains how to build the three platform variants of **Obsidian Notes**
-from source:
+from source, plus deploying the self-hosted sync service:
 
 1. **Web** — production bundle of the Vue.js app.
 2. **Windows EXE** — portable Electron desktop app.
 3. **Android APK** — WebView host wrapping the Vue bundle.
+4. **Sync service** — the self-hosted server the "Sync (server / SSH)" feature
+   talks to (deployed on your own host, e.g. `abitek.su`).
 
-All three share the same Vue.js codebase under `web/`. The native wrappers (Electron and
+All three apps share the same Vue.js codebase under `web/`. The native wrappers (Electron and
 Android WebView) simply load `web/dist/index.html`.
 
 ---
@@ -25,6 +27,12 @@ Android WebView) simply load `web/dist/index.html`.
 
 ### For the Windows EXE
 - Nothing extra beyond Node.js — Electron is installed on demand by the build script.
+- The SFTP sync transport uses the **in-box Windows OpenSSH client** (`sftp.exe`,
+  `C:\Windows\System32\OpenSSH\`) — present by default on Windows 10 1803+.
+
+### For the sync service
+- **Node.js 16+** on the server and SSH key access to it. No npm packages are
+  installed — `server/server.js` is a single zero-dependency file.
 
 > **No Gradle required.** Both native build scripts (`build-apk.ps1`, `build-exe.ps1`)
 > intentionally avoid Gradle / Android Studio / electron-builder so they run from a bare
@@ -186,7 +194,68 @@ copy `web/dist/*` into `electron/renderer/` or temporarily edit `main.js` to poi
 
 ---
 
-## 5. Common build issues and fixes
+## 5. Sync service (self-hosted, "Sync (server / SSH)")
+
+The app's self-hosted sync stores its data in a single JSON file served by a
+zero-dependency Node.js HTTP service (`server/server.js`). Browsers and the
+Android app talk to it over HTTPS; the Windows desktop build can additionally
+read/write the same data file directly over SFTP.
+
+### Deploy to your server (e.g. abitek.su)
+
+From the project root, with SSH key access to the server:
+
+```bash
+cd server
+./deploy.sh root@abitek.su          # or user@host + [port]
+```
+
+`deploy.sh` rsyncs the service, creates a dedicated `obsidian-sync` system user,
+installs the systemd unit (`obsidian-sync.service`), generates the sync token into
+`/etc/obsidian-sync.env` on first deploy (printing it once), and starts the service
+on `127.0.0.1:8787`.
+
+### Expose it over HTTPS (required for browser/Android sync)
+
+The service binds to loopback by design. Put nginx in front and add a TLS
+certificate (Let's Encrypt via `certbot --nginx -d abitek.su`):
+
+```nginx
+location /api/ {
+    proxy_pass http://127.0.0.1:8787;
+    proxy_set_header Host $host;
+    client_max_body_size 25m;
+}
+```
+
+Then in the app: ☰ menu → **Sync (server / SSH)** → HTTPS transport →
+`https://abitek.su` + the token from `/etc/obsidian-sync.env`.
+
+### SFTP transport (desktop only, no HTTP needed)
+
+Give your SSH user write access to the data dir on the server:
+
+```bash
+sudo usermod -aG obsidian-sync yoursshuser
+sudo chmod -R g+rwX /srv/obsidian-sync/data
+```
+
+Then choose the SFTP transport in the sync dialog with the remote path
+`/srv/obsidian-sync/data/sync.json`. Key-based auth only — the desktop app
+shells out to the in-box Windows OpenSSH `sftp.exe`.
+
+### Verify a deployment
+
+```bash
+curl https://abitek.su/api/health          # {"ok":true,"service":"obsidian-notes-sync",...}
+cd server && node integration-test.mjs     # two-device end-to-end loop (local instance)
+```
+
+Full API reference and troubleshooting: [server/README.md](server/README.md).
+
+---
+
+## 6. Common build issues and fixes
 
 | Symptom | Cause | Fix |
 |---------|-------|-----|
@@ -202,7 +271,7 @@ copy `web/dist/*` into `electron/renderer/` or temporarily edit `main.js` to poi
 
 ---
 
-## 6. Reproducible clean rebuild
+## 7. Reproducible clean rebuild
 
 ```powershell
 # from project root

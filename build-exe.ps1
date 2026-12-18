@@ -163,9 +163,11 @@ Write-Host "`n==> [4/5] Copying app code..." -ForegroundColor Cyan
 $appDir = Join-Path $OUT_DIR 'resources\app'
 New-Item -ItemType Directory -Force -Path $appDir | Out-Null
 
-# main.js, preload.js
+# main.js, preload.js, sftp.js (SSH-sync transport module)
 Copy-Item -Force (Join-Path $ELECTRON 'main.js') $appDir
 Copy-Item -Force (Join-Path $ELECTRON 'preload.js') $appDir
+Copy-Item -Force (Join-Path $ELECTRON 'sftp.js') $appDir
+Copy-Item -Force (Join-Path $ELECTRON 'profiles.js') $appDir
 
 # package.json (must be present so Electron knows the main entry)
 $pkg = Get-Content (Join-Path $ELECTRON 'package.json') -Raw | ConvertFrom-Json

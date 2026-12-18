@@ -94,6 +94,7 @@
 </template>
 
 <script setup>
+import { withActivity } from '../activity.js'
 import { ref, computed } from 'vue'
 import { getSettings, saveSettings } from '../storage.js'
 import * as yandex from '../yandex.js'
@@ -136,7 +137,8 @@ function onComboChange() {
   if (c === 'cmd:clear') { clearAll(); return }
 }
 
-async function connect() {
+async function connect(...args) { return withActivity(() => operationImpl_connect(...args)) }
+async function operationImpl_connect() {
   busy.value = true; log.value = ''
   try {
     const login = await yandex.verifyToken(token.value.trim())
@@ -157,7 +159,8 @@ function disconnect() {
   emit('toast', 'Disconnected.')
 }
 
-async function openLocal() {
+async function openLocal(...args) { return withActivity(() => operationImpl_openLocal(...args)) }
+async function operationImpl_openLocal() {
   busy.value = true; log.value = ''
   try {
     const ok = await openLocalProject()
@@ -176,7 +179,8 @@ async function openLocal() {
   busy.value = false
 }
 
-async function openYandex() {
+async function openYandex(...args) { return withActivity(() => operationImpl_openYandex(...args)) }
+async function operationImpl_openYandex() {
   busy.value = true; log.value = ''
   try {
     saveSettings({ ...getSettings(), ydProjectPath: remotePath.value.trim() })
@@ -192,7 +196,8 @@ async function openYandex() {
   busy.value = false
 }
 
-async function openRecent(r) {
+async function openRecent(...args) { return withActivity(() => operationImpl_openRecent(...args)) }
+async function operationImpl_openRecent(r) {
   busy.value = true; log.value = ''
   try {
     await reopenRecentProject(r)

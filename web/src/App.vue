@@ -6,6 +6,7 @@
         <span class="logo">◆ Obsidian Notes</span>
       </div>
       <div class="topbar-right">
+        <ProfileSwitcher class="mobile-profile-switcher" :before-change="prepareContextChange" @changed="contextChanged" @connect="connectService" />
         <BurgerMenu
           :theme="theme"
           :view-mode="viewMode"
@@ -18,6 +19,7 @@
     <div class="main">
       <!-- Sidebar: VSCode-style file tree + note list -->
       <aside class="sidebar">
+        <ProfileSwitcher class="desktop-profile-switcher" :before-change="prepareContextChange" @changed="contextChanged" @connect="connectService" />
         <div class="search-bar">
           <input v-model="search" placeholder="Search notes…" />
           <button class="btn-primary btn-sm" @click="newNote" :title="projectOpen ? 'New note in current folder' : 'New note'">+ New</button>
@@ -276,6 +278,7 @@
 
     <BackupDialog v-if="backupOpen" @close="backupOpen = false" @toast="showToast" />
     <SyncDialog v-if="syncOpen" @close="syncOpen = false" @toast="showToast" @synced="onSynced" />
+    <SshSyncDialog v-if="sshSyncOpen" @close="sshSyncOpen = false" @toast="showToast" @synced="onSynced" />
     <ProjectDialog v-if="projectDialogOpen"
                    @close="projectDialogOpen = false"
                    @toast="showToast"
@@ -283,21 +286,27 @@
                    @closed="onProjectClosed"
                    @open-yougile="onOpenYougileFromProject" />
 
+    <div v-if="profilesState.error" class="profile-save-error" role="alert">{{ profilesState.error }} <button @click="retryProfileSave">Повторить</button></div>
     <div v-if="toast" class="toast">{{ toast }}</div>
   </div>
 </template>
 
 <script setup>
-import { ref, computed, watch, onMounted, nextTick } from 'vue'
+import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { getAllNotes, getNote, saveNote as persistNote, deleteNote, createNote, getSettings, saveSettings, listFolders, exportSettings, importSettings, exportBundle, importBundle } from './storage.js'
 import { deriveKey, encrypt, decrypt, VERIFIER_PLAINTEXT, newSalt } from './crypto.js'
 import { hasPlaintextSecret, extractSecrets, maskForDisplay, encryptSecrets, decryptSecrets } from './secrets.js'
 import { renderMarkdown, renderHtml, parseMetadata, readFrontMatterFlag, setFrontMatterFlag, resolveImageSources } from './markdown.js'
 import BackupDialog from './components/BackupDialog.vue'
 import SyncDialog from './components/SyncDialog.vue'
+import SshSyncDialog from './components/SshSyncDialog.vue'
 import ProjectDialog from './components/ProjectDialog.vue'
 import FolderTreeNode from './components/FolderTreeNode.vue'
 import BurgerMenu from './components/BurgerMenu.vue'
+import ProfileSwitcher from './components/ProfileSwitcher.vue'
+import { profilesState, flushProfile } from './profiles.js'
+import { activity, withActivity } from './activity.js'
+import { closeProject } from './project.js'
 import {
   project, isProjectOpen, listProjectNotes, readProjectFile,
   writeProjectFile, deleteProjectFile, insertProjectImage, resolveImageUrl,
@@ -305,6 +314,27 @@ import {
 } from './project.js'
 
 // ---- state ----
+const emit = defineEmits(['context-change'])
+async function prepareContextChange() {
+  if (activity.count || saving.value) throw new Error('Дождитесь завершения текущей операции.')
+  if (dirty.value) {
+    await saveNote()
+    if (dirty.value) throw new Error('Сохраните заметку перед переключением.')
+  }
+  await flushProfile()
+}
+function contextChanged() {
+  closeProject()
+  sessionKey.value = null
+  unlocked.value = false
+  emit('context-change')
+}
+function connectService(service) {
+  if (service === 'yandex') backupOpen.value = true
+  else if (service === 'yougile') syncOpen.value = true
+  else sshSyncOpen.value = true
+}
+async function retryProfileSave() { try { await flushProfile() } catch { /* visible banner stays */ } }
 const notes = ref(getAllNotes())
 const folders = ref(listFolders())
 const currentFolder = ref('')
@@ -330,6 +360,7 @@ const passwordError = ref('')
 
 const backupOpen = ref(false)
 const syncOpen = ref(false)
+const sshSyncOpen = ref(false)
 const projectOpen = ref(false)
 const projectDialogOpen = ref(false)
 const resolvedHtml = ref('')
@@ -470,7 +501,8 @@ function formatDate(ts) {
   return d.toLocaleDateString()
 }
 
-async function refreshNotes() {
+async function refreshNotes(...args) { return withActivity(() => operationImpl_refreshNotes(...args)) }
+async function operationImpl_refreshNotes() {
   projectOpen.value = isProjectOpen()
   if (isProjectOpen()) {
     try {
@@ -499,7 +531,8 @@ async function refreshNotes() {
   }
 }
 
-async function selectNote(id) {
+async function selectNote(...args) { return withActivity(() => operationImpl_selectNote(...args)) }
+async function operationImpl_selectNote(id) {
   if (dirty.value) await saveNote()
   activeId.value = id
   if (isProjectOpen()) {
@@ -577,7 +610,8 @@ function _markTabDirty(id, isDirty) {
   if (t) t.dirty = isDirty
 }
 
-async function closeTab(id) {
+async function closeTab(...args) { return withActivity(() => operationImpl_closeTab(...args)) }
+async function operationImpl_closeTab(id) {
   const idx = openTabs.value.findIndex(t => t.id === id)
   if (idx < 0) return
   const tab = openTabs.value[idx]
@@ -597,16 +631,19 @@ async function closeTab(id) {
   }
 }
 
-async function newNote() {
+async function newNote(...args) { return withActivity(() => operationImpl_newNote(...args)) }
+async function operationImpl_newNote() {
   const folder = currentFolder.value !== '' ? currentFolder.value : ''
   return _newNoteInFolder(folder)
 }
 
-async function newNoteInFolder(folder) {
+async function newNoteInFolder(...args) { return withActivity(() => operationImpl_newNoteInFolder(...args)) }
+async function operationImpl_newNoteInFolder(folder) {
   return _newNoteInFolder(folder)
 }
 
-async function _newNoteInFolder(folder) {
+async function _newNoteInFolder(...args) { return withActivity(() => operationImpl__newNoteInFolder(...args)) }
+async function operationImpl__newNoteInFolder(folder) {
   if (isProjectOpen()) {
     try {
       let i = 1, path = joinPath(folder, 'untitled.md')
@@ -648,7 +685,8 @@ function toggleFolder(path) {
   expandedFolders.value = { ...expandedFolders.value, [path]: !expandedFolders.value[path] }
 }
 
-async function onDeleteNote(note) {
+async function onDeleteNote(...args) { return withActivity(() => operationImpl_onDeleteNote(...args)) }
+async function operationImpl_onDeleteNote(note) {
   if (!note) return
   if (!confirm(`Delete "${note.name}"? This cannot be undone.`)) return
   try {
@@ -694,10 +732,14 @@ function onContentChange() {
   }
 }
 
-async function saveNote() {
+async function saveNote(...args) { return withActivity(() => operationImpl_saveNote(...args)) }
+async function operationImpl_saveNote() {
   if (!activeNote.value) return
   saving.value = true
   try {
+    if (activeNote.value.encrypted && hasPlaintextSecret(activeNote.value.content) && !sessionKey.value) {
+      throw new Error('Введите мастер-пароль перед сохранением секретов.')
+    }
     if (isProjectOpen()) {
       const oldPath = activeNote.value._path || ''
       const folder = dirname(oldPath)
@@ -724,13 +766,11 @@ async function saveNote() {
       showToast('Saved to project.')
       return
     }
+    let storedContent = activeNote.value.content
     if (activeNote.value.encrypted && sessionKey.value) {
-      const enc = await encryptSecrets(activeNote.value.content, sessionKey.value)
-      activeNote.value.content = setFrontMatterFlag(enc, 'encrypted', 'true') === enc
-        ? setFrontMatterFlag(activeNote.value.content, 'encrypted', 'true')
-        : activeNote.value.content
+      storedContent = setFrontMatterFlag(await encryptSecrets(storedContent, sessionKey.value), 'encrypted', 'true')
     }
-    persistNote({ ...activeNote.value })
+    persistNote({ ...activeNote.value, content: storedContent })
     await refreshNotes()
     dirty.value = false
     _markTabDirty(activeNote.value.id, false)
@@ -738,14 +778,88 @@ async function saveNote() {
     showToast('Saved.')
   } catch (e) {
     showToast('Save failed: ' + e.message)
+  } finally {
+    saving.value = false
   }
-  saving.value = false
 }
 
 // deleteProjectFile lives in project.js; during a rename we swallow errors
 // so we never lose the freshly-written new file.
-async function deleteProjectFileSafe(path) {
+async function deleteProjectFileSafe(...args) { return withActivity(() => operationImpl_deleteProjectFileSafe(...args)) }
+async function operationImpl_deleteProjectFileSafe(path) {
   try { await deleteProjectFile(path) } catch { /* best effort */ }
+}
+
+// ---- save as (Ctrl-Shift-S) ---------------------------------------------
+// Writes the current tab's text to a file chosen by the user via the OS
+// save-as dialog. In Electron we use the native dialog (writes anywhere).
+// In a browser we use the File System Access API when available, falling
+// back to a plain download otherwise.
+
+async function saveAsCurrentNote(...args) { return withActivity(() => operationImpl_saveAsCurrentNote(...args)) }
+async function operationImpl_saveAsCurrentNote() {
+  if (!activeNote.value) { showToast('No active note to save.'); return }
+  const rawName = (activeNote.value.name || 'untitled').trim() || 'untitled'
+  const defaultName = sanitizeFileName(rawName.toLowerCase().endsWith('.md') ? rawName : rawName + '.md')
+  const text = activeNote.value.content || ''
+  const bytes = new TextEncoder().encode(text)
+
+  // 1) Electron — native save-as dialog.
+  if (window.desktop?.saveAsDialog) {
+    try {
+      const saved = await window.desktop.saveAsDialog(defaultName, bytes)
+      if (saved) showToast(`Saved to ${saved}`)
+      else showToast('Save cancelled.')
+    } catch (e) {
+      showToast('Save as failed: ' + e.message)
+    }
+    return
+  }
+
+  // 2) Browser — File System Access API (Chromium-based browsers).
+  if (typeof window.showSaveFilePicker === 'function') {
+    try {
+      const handle = await window.showSaveFilePicker({
+        suggestedName: defaultName,
+        types: [
+          { description: 'Markdown', accept: { 'text/markdown': ['.md'] } },
+          { description: 'Text', accept: { 'text/plain': ['.txt'] } },
+        ],
+      })
+      const writable = await handle.createWritable()
+      await writable.write(text)
+      await writable.close()
+      showToast(`Saved to ${handle.name}`)
+    } catch (e) {
+      if (e && e.name === 'AbortError') { showToast('Save cancelled.') }
+      else showToast('Save as failed: ' + e.message)
+    }
+    return
+  }
+
+  // 3) Fallback — trigger a plain download (browser shows its save prompt).
+  try {
+    const blob = new Blob([text], { type: 'text/markdown' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = defaultName
+    document.body.appendChild(a)
+    a.click()
+    document.body.removeChild(a)
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+    showToast(`Downloaded ${defaultName}.`)
+  } catch (e) {
+    showToast('Save as failed: ' + e.message)
+  }
+}
+
+function onKeyDown(e) {
+  // Ctrl-Shift-S / Cmd-Shift-S → Save current tab as…
+  if ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === 'S' || e.key === 's')) {
+    e.preventDefault()
+    saveAsCurrentNote()
+  }
 }
 
 // ---- image insertion -----------------------------------------------------
@@ -778,7 +892,8 @@ function onPaste(e) {
   }
 }
 
-async function insertImageFile(file) {
+async function insertImageFile(...args) { return withActivity(() => operationImpl_insertImageFile(...args)) }
+async function operationImpl_insertImageFile(file) {
   if (!activeNote.value) return
   try {
     const notePath = isProjectOpen() ? (activeNote.value._path || '') : ''
@@ -806,7 +921,8 @@ function formatBytes(n) {
 
 // ---- project lifecycle ---------------------------------------------------
 
-async function onProjectOpened() {
+async function onProjectOpened(...args) { return withActivity(() => operationImpl_onProjectOpened(...args)) }
+async function operationImpl_onProjectOpened() {
   // Switching project context — drop any stale tabs from the previous mode.
   openTabs.value = []
   activeId.value = null
@@ -815,7 +931,8 @@ async function onProjectOpened() {
   if (notes.value.length > 0) await selectNote(notes.value[0].id)
 }
 
-async function onProjectClosed() {
+async function onProjectClosed(...args) { return withActivity(() => operationImpl_onProjectClosed(...args)) }
+async function operationImpl_onProjectClosed() {
   openTabs.value = []
   activeId.value = null
   activeNote.value = null
@@ -833,7 +950,8 @@ function onOpenYougileFromProject() {
 // Single switch-yard for every top-bar command. Export/import prompts the
 // user with confirm/replace warnings before mutating localStorage.
 
-async function onBurgerAction(name) {
+async function onBurgerAction(...args) { return withActivity(() => operationImpl_onBurgerAction(...args)) }
+async function operationImpl_onBurgerAction(name) {
   switch (name) {
     case 'toggle-theme':
       theme.value = theme.value === 'dark' ? 'light' : 'dark'
@@ -852,6 +970,12 @@ async function onBurgerAction(name) {
       break
     case 'sync':
       syncOpen.value = true
+      break
+    case 'ssh-sync':
+      sshSyncOpen.value = true
+      break
+    case 'save-as':
+      await saveAsCurrentNote()
       break
     case 'export-settings':
       await doExport(exportSettings(), 'obsidian-settings.json')
@@ -880,7 +1004,8 @@ async function onBurgerAction(name) {
 }
 
 /** Trigger a browser download of `text` as `filename`. */
-async function doExport(text, filename) {
+async function doExport(...args) { return withActivity(() => operationImpl_doExport(...args)) }
+async function operationImpl_doExport(text, filename) {
   try {
     const blob = new Blob([text], { type: 'application/json' })
     const url = URL.createObjectURL(blob)
@@ -898,7 +1023,8 @@ async function doExport(text, filename) {
 }
 
 /** File picker → read → parse → apply. Warn before destructive imports. */
-async function doImport(warning, applier, after) {
+async function doImport(...args) { return withActivity(() => operationImpl_doImport(...args)) }
+async function operationImpl_doImport(warning, applier, after) {
   if (!confirm(warning + ' Continue?')) return
   const input = document.createElement('input')
   input.type = 'file'
@@ -931,7 +1057,8 @@ function toggleEncryption() {
   dirty.value = true
 }
 
-async function confirmPassword() {
+async function confirmPassword(...args) { return withActivity(() => operationImpl_confirmPassword(...args)) }
+async function operationImpl_confirmPassword() {
   passwordError.value = ''
   if (passwordMode.value === 'set') {
     if (passwordInput.value !== passwordConfirm.value) { passwordError.value = 'Passwords do not match.'; return }
@@ -1027,6 +1154,7 @@ watch(theme, (t) => saveSettings({ ...getSettings(), theme: t }))
 watch(viewMode, (v) => saveSettings({ ...getSettings(), viewMode: v }))
 
 onMounted(async () => {
+  window.addEventListener('keydown', onKeyDown)
   // Try to reopen the last-used project (only Yandex can fully restore).
   try {
     const ok = await reopenLastProject()
@@ -1038,10 +1166,18 @@ onMounted(async () => {
   } catch { /* ignore — fall through to vault mode */ }
   if (notes.value.length > 0) selectNote(notes.value[0].id)
 })
+
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onKeyDown)
+})
 </script>
 
 <style scoped>
 .app-shell { height: 100vh; display: flex; flex-direction: column; }
+.desktop-profile-switcher { padding:12px 12px 0; }
+.mobile-profile-switcher { display:none; }
+.profile-save-error { position:fixed; bottom:12px; left:12px; right:12px; z-index:210; background:var(--surface); border:1px solid var(--error); padding:12px; border-radius:10px; }
+@media(max-width:768px) { .desktop-profile-switcher { display:none; }.mobile-profile-switcher { display:block; } }
 .topbar {
   display: flex; align-items: center; justify-content: space-between;
   padding: 8px 16px; background: var(--surface); border-bottom: 1px solid var(--border);

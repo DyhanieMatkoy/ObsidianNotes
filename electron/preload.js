@@ -7,6 +7,13 @@
 //   · deletePath(path)    — rm file or rm-rf a folder
 //   · ensureDir(path)     — mkdir -p
 //   · fileUrl(path)       — convert an absolute path to a file:/// URL
+//   · saveAsDialog(name, b) — native "save as" dialog, writes anywhere
+//   · sftpAvailable()     — is the in-box OpenSSH sftp client present
+//   · sftpRead(cfg)       — read the remote sync file (bytes or null)
+//   · sftpWrite(cfg, b)   — write the remote sync file
+//
+// SFTP cfg: { host, port, username, keyPath, remotePath } — key-based auth
+// only (the ssh sync transport talks to the self-hosted sync service).
 //
 // All arguments are validated to be inside the user's picked folder; we
 // trust paths the renderer passes here because they always come from one
@@ -16,6 +23,10 @@ const { contextBridge, ipcRenderer } = require('electron')
 contextBridge.exposeInMainWorld('desktop', {
   platform: process.platform,
   isElectron: true,
+  profilesList: () => ipcRenderer.invoke('profiles:list'),
+  profilesCreate: (name) => ipcRenderer.invoke('profiles:create', name),
+  profilesRead: (id) => ipcRenderer.invoke('profiles:read', id),
+  profilesWrite: (id, data) => ipcRenderer.invoke('profiles:write', id, data),
 
   openFolderPicker: () => ipcRenderer.invoke('fs:openFolderPicker'),
   readDir:          (path) => ipcRenderer.invoke('fs:readDir', path),
@@ -24,4 +35,8 @@ contextBridge.exposeInMainWorld('desktop', {
   deletePath:       (path) => ipcRenderer.invoke('fs:deletePath', path),
   ensureDir:        (path) => ipcRenderer.invoke('fs:ensureDir', path),
   fileUrl:          (path) => ipcRenderer.invoke('fs:fileUrl', path),
+  saveAsDialog:     (defaultName, bytes) => ipcRenderer.invoke('fs:saveAsDialog', defaultName, bytes),
+  sftpAvailable:    () => ipcRenderer.invoke('sftp:available'),
+  sftpRead:         (cfg) => ipcRenderer.invoke('sftp:read', cfg),
+  sftpWrite:        (cfg, bytes) => ipcRenderer.invoke('sftp:write', cfg, bytes),
 })

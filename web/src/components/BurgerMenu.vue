@@ -6,6 +6,7 @@
     · Project (open / save / close)
     · Backup (Yandex Disk)
     · Sync (YouGile)
+    · Sync (self-hosted server over HTTPS/SFTP)
     · Import / Export settings (new)
   Plus a quick link to import/export everything as a bundle.
 -->
@@ -55,6 +56,13 @@
           </button>
           <button class="burger-item" @click="run('sync')">
             <span class="ic">⟳</span><span>Sync (YouGile)</span>
+          </button>
+          <button class="burger-item" @click="run('ssh-sync')">
+            <span class="ic">⇅</span><span>Sync (server / SSH)</span>
+          </button>
+          <button class="burger-item" @click="run('save-as')">
+            <span class="ic">💾</span><span>Save current note as…</span>
+            <span class="kbd">Ctrl Shift S</span>
           </button>
         </div>
 
@@ -157,6 +165,13 @@ onBeforeUnmount(() => {
 .burger-item:hover { background: var(--surface-2); }
 .burger-item .ic { width: 18px; text-align: center; }
 .burger-item .check { margin-left: auto; color: var(--primary); }
+.burger-item .kbd {
+  margin-left: auto;
+  font-size: 10px; color: var(--muted);
+  background: var(--surface-2);
+  padding: 1px 6px; border-radius: 4px;
+  border: 1px solid var(--border);
+}
 
 /* Pop animation */
 .burger-pop-enter-active, .burger-pop-leave-active {

@@ -1,3 +1,5 @@
+import { rememberAccounts } from './accounts.js'
+import { profileStorage } from './profiles.js'
 /**
  * Vault storage — notes are stored in localStorage as a flat object.
  *
@@ -18,17 +20,17 @@ const VAULT_KEY = 'obsidian_notes_vault'
 const SETTINGS_KEY = 'obsidian_notes_settings'
 
 export function getSettings() {
-  try { return JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}') }
+  try { return JSON.parse(profileStorage.getItem(SETTINGS_KEY) || '{}') }
   catch { return {} }
 }
 
 export function saveSettings(settings) {
-  localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings))
+  profileStorage.setItem(SETTINGS_KEY, JSON.stringify(rememberAccounts(settings, getSettings())))
 }
 
 export function getAllNotes() {
   try {
-    const raw = localStorage.getItem(VAULT_KEY)
+    const raw = profileStorage.getItem(VAULT_KEY)
     const vault = raw ? JSON.parse(raw) : {}
     return Object.values(vault).sort((a, b) => (b.modified || 0) - (a.modified || 0))
   } catch { return [] }
@@ -36,23 +38,23 @@ export function getAllNotes() {
 
 export function getNote(id) {
   try {
-    const vault = JSON.parse(localStorage.getItem(VAULT_KEY) || '{}')
+    const vault = JSON.parse(profileStorage.getItem(VAULT_KEY) || '{}')
     return vault[id] || null
   } catch { return null }
 }
 
 export function saveNote(note) {
-  const vault = JSON.parse(localStorage.getItem(VAULT_KEY) || '{}')
+  const vault = JSON.parse(profileStorage.getItem(VAULT_KEY) || '{}')
   note.modified = Date.now()
   vault[note.id] = note
-  localStorage.setItem(VAULT_KEY, JSON.stringify(vault))
+  profileStorage.setItem(VAULT_KEY, JSON.stringify(vault))
   return note
 }
 
 export function deleteNote(id) {
-  const vault = JSON.parse(localStorage.getItem(VAULT_KEY) || '{}')
+  const vault = JSON.parse(profileStorage.getItem(VAULT_KEY) || '{}')
   delete vault[id]
-  localStorage.setItem(VAULT_KEY, JSON.stringify(vault))
+  profileStorage.setItem(VAULT_KEY, JSON.stringify(vault))
 }
 
 export function createNote(name, content = '', encrypted = false, folder = '') {
@@ -97,17 +99,17 @@ export function findByYouGileSource(projectId, taskId) {
 
 /** Export the entire vault as a JSON string. */
 export function exportVault() {
-  return localStorage.getItem(VAULT_KEY) || '{}'
+  return profileStorage.getItem(VAULT_KEY) || '{}'
 }
 
 /** Import a JSON vault string (merges). */
 export function importVault(jsonStr) {
   const incoming = JSON.parse(jsonStr)
-  const vault = JSON.parse(localStorage.getItem(VAULT_KEY) || '{}')
+  const vault = JSON.parse(profileStorage.getItem(VAULT_KEY) || '{}')
   for (const [id, note] of Object.entries(incoming)) {
     vault[id] = note
   }
-  localStorage.setItem(VAULT_KEY, JSON.stringify(vault))
+  profileStorage.setItem(VAULT_KEY, JSON.stringify(vault))
 }
 
 // ---- Settings export / import -------------------------------------------
@@ -142,9 +144,9 @@ export function exportBundle() {
   return JSON.stringify({
     version: 1,
     exportedAt: new Date().toISOString(),
-    settings: JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}'),
-    vault: JSON.parse(localStorage.getItem(VAULT_KEY) || '{}'),
-    recentProjects: JSON.parse(localStorage.getItem(RECENT_KEY) || '[]'),
+    settings: JSON.parse(profileStorage.getItem(SETTINGS_KEY) || '{}'),
+    vault: JSON.parse(profileStorage.getItem(VAULT_KEY) || '{}'),
+    recentProjects: JSON.parse(profileStorage.getItem(RECENT_KEY) || '[]'),
   }, null, 2)
 }
 
@@ -153,13 +155,13 @@ export function importBundle(jsonStr) {
   const parsed = JSON.parse(jsonStr)
   if (!parsed || typeof parsed !== 'object') throw new Error('Invalid bundle')
   if (parsed.settings && typeof parsed.settings === 'object') {
-    localStorage.setItem(SETTINGS_KEY, JSON.stringify(parsed.settings))
+    profileStorage.setItem(SETTINGS_KEY, JSON.stringify(parsed.settings))
   }
   if (parsed.vault && typeof parsed.vault === 'object') {
-    localStorage.setItem(VAULT_KEY, JSON.stringify(parsed.vault))
+    profileStorage.setItem(VAULT_KEY, JSON.stringify(parsed.vault))
   }
   if (Array.isArray(parsed.recentProjects)) {
-    localStorage.setItem(RECENT_KEY, JSON.stringify(parsed.recentProjects))
+    profileStorage.setItem(RECENT_KEY, JSON.stringify(parsed.recentProjects))
   }
   return parsed
 }

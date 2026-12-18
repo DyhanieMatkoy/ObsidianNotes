@@ -1,0 +1,14 @@
+{
+  "name": "obsidian-notes-sync",
+  "version": "1.0.0",
+  "description": "Self-hosted sync service for Obsidian Notes (zero dependencies, single JSON data file)",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "token": "node -e \"console.log(require('crypto').randomBytes(24).toString('base64url'))\""
+  },
+  "engines": {
+    "node": ">=16"
+  },
+  "license": "UNLICENSED"
+}

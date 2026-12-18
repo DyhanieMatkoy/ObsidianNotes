@@ -20,6 +20,8 @@
     "files": [
       "main.js",
       "preload.js",
+      "profiles.js",
+      "sftp.js",
       "renderer/**/*",
       "build/icon.png"
     ],

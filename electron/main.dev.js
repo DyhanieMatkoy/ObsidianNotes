@@ -12,6 +12,8 @@
 const { app, BrowserWindow, shell, ipcMain, dialog } = require('electron')
 const fsp = require('fs/promises')
 const path = require('path')
+const { registerSftpHandlers } = require('./sftp.js')
+const { registerProfileHandlers } = require('./profiles.js')
 
 const VITE_URL = process.env.VITE_DEV_SERVER_URL || 'http://localhost:5173'
 
@@ -70,6 +72,8 @@ function createWindow() {
 
 app.whenReady().then(() => {
   registerFsHandlers()
+  registerProfileHandlers(ipcMain, app)
+  registerSftpHandlers(ipcMain)
   createWindow()
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
@@ -131,6 +135,24 @@ function registerFsHandlers() {
     assertInsideRoot(target)
     const slashed = target.replace(/\\/g, '/').replace(/^([a-zA-Z]:)/, '/$1')
     return 'file://' + encodeURI(slashed).replace(/#/g, '%23').replace(/\?/g, '%3F')
+  })
+
+  // Native "Save As" dialog — writes `bytes` to wherever the user picks.
+  // Not restricted to projectRoot: the user explicitly chooses destination.
+  ipcMain.handle('fs:saveAsDialog', async (_e, defaultName, bytes) => {
+    const win = BrowserWindow.getFocusedWindow() || BrowserWindow.getAllWindows()[0]
+    const result = await dialog.showSaveDialog(win, {
+      title: 'Save note as',
+      defaultPath: defaultName || 'note.md',
+      filters: [
+        { name: 'Markdown', extensions: ['md'] },
+        { name: 'Text', extensions: ['txt'] },
+        { name: 'All Files', extensions: ['*'] },
+      ],
+    })
+    if (result.canceled || !result.filePath) return null
+    await fsp.writeFile(result.filePath, Buffer.from(bytes))
+    return result.filePath
   })
 }
 

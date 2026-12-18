@@ -23,8 +23,8 @@
       <div class="conflict-header">
         <h3>⚠ Sync conflicts ({{ conflicts.length }})</h3>
         <span class="muted small">
-          Both the local note and YouGile task changed since the last sync.
-          Pick what to do for each.
+          Both the local note and the {{ remoteLabel }} version changed since the
+          last sync. Pick what to do for each.
         </span>
       </div>
 
@@ -58,7 +58,7 @@
             </div>
             <div class="diff-pane">
               <div class="diff-pane-header">
-                <span>YouGile</span>
+                <span>{{ remoteLabel }}</span>
                 <button class="btn-sm" @click="setMerge(i, c.remoteContent)" title="Copy to merge buffer">→</button>
               </div>
               <pre class="diff-body">{{ c.remoteContent || '(empty)' }}</pre>
@@ -110,6 +110,8 @@ import { ref, computed, reactive } from 'vue'
 const props = defineProps({
   // [{ noteId, noteName, noteFolder, localContent, remoteContent, taskId }]
   conflicts: { type: Array, required: true },
+  // What to call the remote side in the UI ("YouGile", "Server", …).
+  remoteLabel: { type: String, default: 'YouGile' },
 })
 const emit = defineEmits(['resolved', 'cancel'])
 

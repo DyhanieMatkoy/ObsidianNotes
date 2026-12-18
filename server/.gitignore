@@ -1,0 +1,5 @@
+# Runtime data (the synced notes) must never be committed.
+data/
+*.bak
+*.tmp
+.env
