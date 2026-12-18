@@ -277,6 +277,7 @@
       </div>
     </div>
 
+    <FileManager v-if="fileManagerOpen" @close="fileManagerOpen = false" @changed="onProjectOpened" />
     <WikiPublishDialog v-if="wikiOpen" :notes="notes" @close="wikiOpen = false" />
     <BackupDialog v-if="backupOpen" @close="backupOpen = false" @toast="showToast" />
     <SyncDialog v-if="syncOpen" @close="syncOpen = false" @toast="showToast" @synced="onSynced" />
@@ -299,6 +300,7 @@ import { getAllNotes, getNote, saveNote as persistNote, deleteNote, createNote, 
 import { deriveKey, encrypt, decrypt, VERIFIER_PLAINTEXT, newSalt } from './crypto.js'
 import { hasPlaintextSecret, extractSecrets, maskForDisplay, encryptSecrets, decryptSecrets } from './secrets.js'
 import { renderMarkdown, renderHtml, parseMetadata, readFrontMatterFlag, setFrontMatterFlag, resolveImageSources } from './markdown.js'
+import FileManager from './components/FileManager.vue'
 import WikiPublishDialog from './components/WikiPublishDialog.vue'
 import { renameWikiPage } from './wikiState.js'
 import BackupDialog from './components/BackupDialog.vue'
@@ -412,6 +414,7 @@ const passwordInput = ref('')
 const passwordConfirm = ref('')
 const passwordError = ref('')
 
+const fileManagerOpen = ref(false)
 const wikiOpen = ref(false)
 const backupOpen = ref(false)
 const syncOpen = ref(false)
@@ -1029,6 +1032,11 @@ async function operationImpl_onBurgerAction(name) {
       break
     case 'open-project':
       projectDialogOpen.value = true
+      break
+    case 'file-manager':
+      if (project.mode !== 'yandex') { showToast('Откройте проект на Я.Диске.'); break }
+      if (dirty.value) { await saveNote(); if (dirty.value) break }
+      fileManagerOpen.value = true
       break
     case 'wiki-publish':
       await prepareWikiPublication()

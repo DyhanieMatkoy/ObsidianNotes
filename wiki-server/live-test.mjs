@@ -4,8 +4,8 @@ import assert from 'node:assert/strict'
 import { newWikiState, publishWiki, unpublishWiki, movePageId, pageAddress } from '../web/src/wiki.js'
 import * as disk from '../web/src/yandex.js'
 const env = await fs.readFile(new URL('../.env', import.meta.url), 'utf8').catch(e => { if (e.code === 'ENOENT') return ''; throw e })
-const token = process.env.YANDEX_DISK_TOKEN || /^yd_api_key\s*=\s*["']?([^\s"']+)/m.exec(env)?.[1]
-if (!token) throw new Error('Set YANDEX_DISK_TOKEN or yd_api_key in the local .env file')
+const token = process.env.YANDEX_DISK_TOKEN || /^yd_oauth_token\s*=\s*["']?([^\s"']+)/m.exec(env)?.[1]
+if (!token) throw new Error('Set YANDEX_DISK_TOKEN or yd_oauth_token in the local .env file')
 const state = newWikiState('Техническая проверка публикации')
 if (process.env.WIKI_URL) state.viewerUrl = process.env.WIKI_URL
 const notes = [

@@ -8,7 +8,8 @@
         <label>Название вики<input v-model="state.title" :disabled="busy" maxlength="200" /></label>
         <label>Адрес веб-приложения<input v-model="state.viewerUrl" :disabled="busy" placeholder="https://example.com/wiki/" /></label>
         <label>OAuth-токен Я.Диска<input v-model="token" type="password" :disabled="busy" autocomplete="off" placeholder="Используется подключённый аккаунт Я.Диска" /></label>
-        <p class="muted small">Публичная копия: ObsidianNotesWiki/{{ state.id }}/. Исходная папка проекта остаётся отдельной.</p>
+        <label>Папка публикации на Я.Диске<input v-model="state.publicationFolder" :disabled="busy || !!state.remotePath" placeholder="ObsidianNotesWiki" /></label>
+        <p class="muted small">Публичная копия: {{ state.publicationFolder || 'ObsidianNotesWiki' }}/{{ state.id }}/. После первой публикации папка закрепляется за ссылкой.</p>
         <div class="wiki-tools">
           <button :disabled="busy" @click="selected = eligible.map(n => n.key)">Выбрать все</button>
           <button :disabled="busy" @click="selected = []">Снять выбор</button>

@@ -40,6 +40,33 @@ export async function getResource(token, path) {
   return apiCall(`?path=${encodeURIComponent(path)}`, token)
 }
 
+export async function listDirectory(token, path) {
+  const items = []
+  for (let offset = 0; ; offset += 200) {
+    const data = await apiCall(`?path=${encodeURIComponent(path)}&limit=200&offset=${offset}`, token)
+    const page = data._embedded?.items || []
+    items.push(...page)
+    if (page.length < 200) return items
+  }
+}
+export async function createDirectory(token, path) {
+  return apiCall(`?path=${encodeURIComponent(path)}`, token, 'PUT')
+}
+export async function transferResource(token, from, to, copy = false) {
+  const result = await apiCall(`/disk/resources/${copy ? 'copy' : 'move'}?from=${encodeURIComponent(from)}&path=${encodeURIComponent(to)}&overwrite=false`, token, 'POST')
+  if (result.href?.includes('/operations/')) {
+    const url = new URL(result.href)
+    if (url.origin !== 'https://cloud-api.yandex.net') throw new Error('Недопустимый адрес операции Я.Диска')
+    for (let i = 0; i < 60; i++) {
+      const state = await apiCall(url.pathname.replace(/^\/v1/, '') + url.search, token)
+      if (state.status === 'success') return
+      if (state.status === 'failed') throw new Error('Операция Я.Диска завершилась ошибкой')
+      await new Promise(resolve => setTimeout(resolve, 1000))
+    }
+    throw new Error('Операция ещё выполняется. Обновите список позднее.')
+  }
+}
+
 export async function publishResource(token, path) {
   await apiCall(`/disk/resources/publish?path=${encodeURIComponent(path)}`, token, 'PUT')
   for (let attempt = 0; attempt < 5; attempt++) {

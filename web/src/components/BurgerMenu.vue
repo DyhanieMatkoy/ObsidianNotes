@@ -51,6 +51,7 @@
             <span class="ic">📂</span><span>Project…</span>
             <span v-if="projectOpen" class="check">●</span>
           </button>
+          <button class="burger-item" @click="run('file-manager')"><span class="ic">📁</span><span>Файлы проекта…</span></button>
           <button class="burger-item" @click="run('wiki-publish')">
             <span class="ic">↗</span><span>Опубликовать вики…</span>
           </button>

@@ -152,7 +152,10 @@ export async function publishWiki({ state, notes, token, disk, saveState, readBi
   const owner = await digest(account)
   if (state.owner && state.owner !== owner) throw new Error('Эта публикация связана с другим аккаунтом Я.Диска. Выберите исходный аккаунт.')
   const { bundle, bytes } = await buildWikiBundle({ state, notes, readBinary, progress })
-  const remotePath = `ObsidianNotesWiki/${state.id}`
+  const parent = (state.publicationFolder || 'ObsidianNotesWiki').trim().replace(/^\/+|\/+$/g, '')
+  if (!parent || parent.split('/').some(part => !part || part === '.' || part === '..' || /[\\:]/.test(part))) throw new Error('Укажите корректную папку публикации на Я.Диске.')
+  const remotePath = `${parent}/${state.id}`
+  if (state.remotePath && state.remotePath !== remotePath) throw new Error('Папка уже опубликованной вики не меняется: это изменит публичную ссылку.')
   state.owner = owner
   state.remotePath = remotePath
   await disk.ensureFolder(token, remotePath)
@@ -174,7 +177,7 @@ export async function publishWiki({ state, notes, token, disk, saveState, readBi
 }
 
 export async function unpublishWiki({ state, token, disk, saveState }) {
-  if (!validWikiState(state) || state.remotePath !== `ObsidianNotesWiki/${state.id}`) throw new Error('Вики ещё не опубликована или её настройки повреждены.')
+  if (!validWikiState(state) || !state.remotePath || !state.remotePath.endsWith('/' + state.id) || state.remotePath.split('/').some(part => !part || part === '.' || part === '..' || /[\\:]/.test(part))) throw new Error('Вики ещё не опубликована или её настройки повреждены.')
   if (state.owner !== await digest(await disk.verifyToken(token.trim()))) throw new Error('Выберите исходный аккаунт Я.Диска.')
   await disk.unpublishResource(token, state.remotePath)
   state.publicUrl = ''
