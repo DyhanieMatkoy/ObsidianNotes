@@ -80,10 +80,28 @@ class SyncPreferences(private val context: Context) {
         editMap(kHashMap) { it.put(noteUri, hash) }
     }
 
-    /** Snapshot of the task map (uri → taskId) for a full sync. */
+    /** Snapshot of the task map (uri -> taskId) for a full sync. */
     suspend fun taskMapSnapshot(): Map<String, String> {
         val obj = readMap(kTaskMap)
         return obj.keys().asSequence().associateWith { obj.optString(it) }
+    }
+
+    /** Snapshot of the last-synced body hash map (uri -> sha256). */
+    suspend fun hashMapSnapshot(): Map<String, String> {
+        val obj = readMap(kHashMap)
+        return obj.keys().asSequence().associateWith { obj.optString(it) }
+    }
+
+    /** Replace both mapping tables in a single DataStore edit. */
+    suspend fun replaceMaps(taskMap: Map<String, String>, hashMap: Map<String, String>) {
+        val taskObj = JSONObject()
+        taskMap.forEach { (uri, taskId) -> taskObj.put(uri, taskId) }
+        val hashObj = JSONObject()
+        hashMap.forEach { (uri, hash) -> hashObj.put(uri, hash) }
+        context.syncDataStore.edit { prefs ->
+            prefs[kTaskMap] = taskObj.toString()
+            prefs[kHashMap] = hashObj.toString()
+        }
     }
 
     private suspend fun readMap(key: androidx.datastore.preferences.core.Preferences.Key<String>): JSONObject {

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { buildSshSyncPlan, syncKeyOf } from '../src/sshSyncEngine.js'
+import { buildSshSyncPlan, syncKeyOf, mergeSshFolders, sameFolderList } from '../src/sshSyncEngine.js'
 
 /**
  * The engine is transport-agnostic and pure — these tests drive it entirely
@@ -239,5 +239,27 @@ describe('buildSshSyncPlan — mixed batches', () => {
     expect(p.operations.map(o => o.type)).toEqual(['push'])
     // Conflicting note keeps its old hash until resolved.
     expect(p.newHashMap.clash).toBe(hashOf(remoteNote('clash', 'Clash', 'same')))
+  })
+
+  it('after resolving a conflict with a push, the next sync is a clean skip', () => {
+    const local = localNote('n1', 'Note', 'local edit')
+    const remote = remoteNote('n1', 'Note', 'server edit')
+    const oldHash = hashOf(remoteNote('n1', 'Note', 'base'))
+    const first = plan([local], [remote], { n1: oldHash })
+    expect(first.conflicts).toHaveLength(1)
+    // Conflict resolved by pushing local content and storing its new hash on both sides.
+    const newHash = hashOf(local)
+    const second = plan([local], [local], { n1: newHash })
+    expect(second.conflicts).toEqual([])
+    expect(second.operations).toEqual([])
+    expect(second.summary.skip).toBe(1)
+  })
+
+  it('merges explicit folder lists as a sorted union and detects differences', () => {
+    expect(mergeSshFolders(['Empty', 'A/Sub'], ['B/Empty', 'A/Sub']))
+      .toEqual(['A/Sub', 'B/Empty', 'Empty'])
+    expect(mergeSshFolders(undefined, ['X'])).toEqual(['X'])
+    expect(sameFolderList(['B', 'A'], ['A', 'B'])).toBe(true)
+    expect(sameFolderList(['A'], ['A', 'B'])).toBe(false)
   })
 })

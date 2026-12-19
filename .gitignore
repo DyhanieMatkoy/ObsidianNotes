@@ -82,3 +82,7 @@ google-services.json
 # Downloaded Pandoc runtime (included in Windows distribution)
 electron/vendor/
 dist_windows/resources/app/vendor/
+
+# Alternate Windows builds
+dist_windows_*/
+.build-check/

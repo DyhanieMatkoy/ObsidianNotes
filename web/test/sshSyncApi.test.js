@@ -102,4 +102,24 @@ describe('sshSyncApi HTTP client', () => {
     }])
     await expect(api.listNotes('https://s', 'wrong')).rejects.toThrow('bad token')
   })
+
+  it('lists and replaces the explicit folder list, and exposes HTTP 404 for old servers', async () => {
+    const calls = []
+    global.fetch = vi.fn(async (url, opts = {}) => {
+      calls.push({ url, method: opts.method, body: opts.body })
+      if (url.startsWith('https://s') && url.endsWith('/api/folders') && (opts.method || 'GET') === 'GET') {
+        return jsonResponse({ folders: ['Empty', 'A/Sub'] })
+      }
+      if (url.startsWith('https://s') && url.endsWith('/api/folders') && opts.method === 'PUT') {
+        return jsonResponse({ ok: true, folders: 2 })
+      }
+      return jsonResponse({ error: 'Not found' }, 404)
+    })
+    expect(await api.listFolders('https://s/', 't')).toEqual(['Empty', 'A/Sub'])
+    await api.putFolders('https://s', 't', ['Empty', 'B/Empty'])
+    expect(calls[1].method).toBe('PUT')
+    expect(JSON.parse(calls[1].body)).toEqual({ folders: ['Empty', 'B/Empty'] })
+    expect(calls[1].url).toBe('https://s/api/folders')
+    await expect(api.listFolders('https://old', 't')).rejects.toMatchObject({ status: 404, message: 'Not found' })
+  })
 })

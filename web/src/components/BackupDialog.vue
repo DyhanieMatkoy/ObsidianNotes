@@ -5,7 +5,8 @@
       <p class="muted small" style="margin-top:8px">
         A backup exports your entire vault (as JSON) to Yandex Disk under <code>ObsidianNotesBackup/</code>.
         Restore downloads the newest backup and merges it into your vault. Encrypted <code>pass:</code> secrets
-        stay encrypted in the backup.
+        stay encrypted in the backup. Versioned backups include explicit folders (including empty ones); restore
+        unions folders with local ones, and older backups without a folder list are still accepted.
       </p>
 
       <!-- Status -->
@@ -61,11 +62,11 @@
 
 <script setup>
 import { withActivity } from '../activity.js'
-import { ref } from 'vue'
-import { exportVault, importVault, getSettings, saveSettings } from '../storage.js'
+import { ref, onMounted } from 'vue'
+import { exportVault, importVault, summarizeVaultExport, getSettings, saveSettings } from '../storage.js'
 import * as yandex from '../yandex.js'
 
-const emit = defineEmits(['close', 'toast'])
+const emit = defineEmits(['close', 'toast', 'restored'])
 
 const token = ref(getSettings().ydToken || '')
 const tokenVerified = ref(false)
@@ -113,7 +114,7 @@ async function operationImpl_doBackup() {
     const bytes = new TextEncoder().encode(json)
     const ts = new Date().toISOString().replace(/[:.]/g, '-')
     await yandex.uploadFile(token.value.trim(), `ObsidianNotesBackup/vault-${ts}.json`, bytes)
-    log.value = `Backed up ${JSON.parse(json) ? Object.keys(JSON.parse(json)).length : 0} notes.`
+    log.value = `Backed up ${summarizeVaultExport(json).notes} notes (${summarizeVaultExport(json).folders} folders).`
     emit('toast', 'Backup complete.')
     await refreshBackups()
   } catch (e) {
@@ -125,6 +126,7 @@ async function operationImpl_doBackup() {
 
 async function doRestore(...args) { return withActivity(() => operationImpl_doRestore(...args)) }
 async function operationImpl_doRestore() {
+  if (!confirm('Восстановить копию в хранилище текущего профиля? Заметки с совпадающими идентификаторами будут заменены, папки объединятся с локальными.')) return
   busy.value = true
   log.value = 'Downloading…'
   try {
@@ -132,9 +134,10 @@ async function operationImpl_doRestore() {
     const bytes = await yandex.downloadFile(token.value.trim(), newest.path)
     const json = new TextDecoder().decode(bytes)
     importVault(json)
-    const count = Object.keys(JSON.parse(json)).length
-    log.value = `Restored ${count} notes.`
-    emit('toast', 'Restore complete — reload page to see changes.')
+    const summary = summarizeVaultExport(json)
+    log.value = `Restored ${summary.notes} notes (${summary.folders} folders).`
+    emit('restored')
+    emit('toast', 'Копия восстановлена в хранилище профиля.')
   } catch (e) {
     log.value = 'Restore failed: ' + e.message
   }
@@ -156,6 +159,8 @@ async function operationImpl_delBackup(path) {
     emit('toast', 'Delete failed.')
   }
 }
+
+onMounted(() => { if (token.value.trim()) connect() })
 
 function formatSize(bytes) {
   if (bytes < 1024) return bytes + ' B'

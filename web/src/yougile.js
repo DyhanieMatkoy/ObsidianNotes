@@ -78,8 +78,7 @@ export async function createProject(token, title) {
   return data.id
 }
 
-export async function ensureContainer(token) {
-  const projTitle = 'Obsidian Notes'
+export async function ensureContainer(token, projTitle = 'Obsidian Notes') {
   let projects = await listProjects(token)
   let project = projects.find(p => p.title === projTitle)
   if (!project) {

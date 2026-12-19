@@ -247,3 +247,15 @@ describe('YouGile API client', () => {
     })
   })
 })
+
+
+describe('storage-specific YouGile container', () => {
+  it('uses the requested project instead of the default mirror', async () => {
+    global.fetch = makeFetchMock([
+      { match: u => u.includes('/projects?'), respond: () => ({ body: { content: [{ id: 'default', title: 'Obsidian Notes' }, { id: 'scoped', title: 'Obsidian Notes - abc' }] } }) },
+      { match: u => u.includes('/boards?projectId=scoped'), respond: () => ({ body: { content: [{ id: 'board', title: 'Notes' }] } }) },
+      { match: u => u.includes('/columns?boardId=board'), respond: () => ({ body: { content: [{ id: 'column', title: 'Notes' }] } }) },
+    ])
+    expect(await yg.ensureContainer('token', 'Obsidian Notes - abc')).toBe('column')
+  })
+})

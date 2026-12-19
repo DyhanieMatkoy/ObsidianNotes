@@ -80,11 +80,15 @@
           pushed {{ lastReport.pushed }} · pulled {{ lastReport.pulled }} ·
           created {{ lastReport.created }} · imported {{ lastReport.imported }} ·
           deleted {{ lastReport.deleted }} · conflicts {{ lastReport.conflicts }} ·
-          errors {{ lastReport.errors }}
+          folders {{ lastReport.folders || 0 }} · errors {{ lastReport.errors }}
         </div>
         <div class="muted small" style="margin-top:6px">
           transport: <code>{{ transport }}</code> ·
           {{ transport === 'http' ? httpUrl : sftp.username + '@' + sftp.host + ':' + sftp.remotePath }}
+        </div>
+        <div v-if="folderLimit" class="muted small" role="note" style="margin-top:6px">{{ folderLimit }}</div>
+        <div v-else class="muted small" style="margin-top:6px">
+          Явные пустые папки передаются отдельным списком (объединение). Удаление пустой папки между устройствами не синхронизируется.
         </div>
       </div>
 
@@ -112,8 +116,8 @@
 <script setup>
 import { withActivity } from '../activity.js'
 import { ref, computed, onMounted } from 'vue'
-import { getAllNotes, saveNote, deleteNote, getSettings, saveSettings } from '../storage.js'
-import { buildSshSyncPlan, syncKeyOf } from '../sshSyncEngine.js'
+import { getAllNotes, saveNote, deleteNote, getSettings, saveSettings, listExplicitFolders, mergeExplicitFolders } from '../storage.js'
+import { buildSshSyncPlan, syncKeyOf, mergeSshFolders, sameFolderList } from '../sshSyncEngine.js'
 import * as api from '../sshSyncApi.js'
 import ConflictResolver from './ConflictResolver.vue'
 
@@ -138,6 +142,7 @@ const syncing = ref(false)
 const logs = ref([])
 const lastReport = ref(null)
 const pendingSync = ref(null)
+const folderLimit = ref('')
 
 // SFTP is only possible in the Electron desktop build.
 const sftpSupported = computed(() => typeof window !== 'undefined' && !!window.desktop?.sftpRead)
@@ -229,6 +234,15 @@ function makeTransport() {
       async list() { return api.listNotes(base, tk) },
       async put(note) { return api.putNote(base, tk, note) },
       async del(id) { return api.deleteNote(base, tk, id) },
+      async listFolders() {
+        try {
+          return { supported: true, folders: await api.listFolders(base, tk) }
+        } catch (error) {
+          if (error?.status === 404 || error?.status === 405) return { supported: false, folders: [] }
+          throw error
+        }
+      },
+      async putFolders(folders) { return api.putFolders(base, tk, folders) },
       async flush() {},
     }
   }
@@ -238,7 +252,7 @@ function makeTransport() {
     async list() {
       const bytes = await window.desktop.sftpRead(cfg)
       if (bytes === null) {
-        dataset = { version: 1, notes: {} }
+        dataset = { version: 1, notes: {}, folders: [] }
         return []
       }
       const text = new TextDecoder().decode(bytes)
@@ -268,6 +282,10 @@ function makeTransport() {
         updatedAt: Date.now(),
       }
     },
+    async listFolders() {
+      return { supported: true, folders: Array.isArray(dataset.folders) ? dataset.folders : [] }
+    },
+    async putFolders(folders) { dataset.folders = folders },
     async flush() {
       const bytes = new TextEncoder().encode(JSON.stringify(dataset))
       await window.desktop.sftpWrite(cfg, bytes)
@@ -287,6 +305,21 @@ async function operationImpl_syncNow() {
     const remoteNotes = await tr.list()
     const localNotes = getAllNotes()
 
+    // Explicit empty folders are exchanged as a separate sorted list; union
+    // merge preserves both sides. Servers without /api/folders only get notes.
+    const remoteFolderState = await tr.listFolders()
+    let folderSync
+    if (!remoteFolderState.supported) {
+      folderLimit.value = 'Сервер не поддерживает список папок (/api/folders). Явные пустые папки остаются только локально и не передаются — обновите сервер.'
+      logs.value.push('Server does not support explicit empty folders; they stay local only.')
+      folderSync = { supported: false, local: listExplicitFolders(), remote: [], merged: [] }
+    } else {
+      folderLimit.value = ''
+      const localFolders = listExplicitFolders()
+      const merged = mergeSshFolders(localFolders, remoteFolderState.folders)
+      folderSync = { supported: true, local: localFolders, remote: remoteFolderState.folders, merged }
+    }
+
     // Hashes are computed up front (Web Crypto is async; the engine is pure).
     const localHashes = {}
     for (const n of localNotes) localHashes[n.id] = await sha256(syncKeyOf(n))
@@ -301,12 +334,12 @@ async function operationImpl_syncNow() {
     )
 
     if (plan.conflicts.length > 0) {
-      pendingSync.value = { plan, tr, hashMap: plan.newHashMap, localHashes, remoteHashes }
+      pendingSync.value = { plan, tr, hashMap: plan.newHashMap, localHashes, remoteHashes, folderSync }
       syncing.value = false
       return
     }
 
-    await applyPlan(tr, plan.operations, plan.newHashMap)
+    await applyPlan(tr, plan.operations, plan.newHashMap, null, folderSync)
   } catch (e) {
     logs.value.push('Sync failed: ' + e.message)
     emit('toast', 'Sync failed: ' + e.message)
@@ -316,9 +349,9 @@ async function operationImpl_syncNow() {
 
 /** Execute the plan's operations and persist the updated hash map. */
 async function applyPlan(...args) { return withActivity(() => operationImpl_applyPlan(...args)) }
-async function operationImpl_applyPlan(tr, operations, newHashMap, resolutions = null) {
+async function operationImpl_applyPlan(tr, operations, newHashMap, resolutions = null, folderSync = null) {
   syncing.value = true
-  const report = { pushed: 0, pulled: 0, created: 0, imported: 0, deleted: 0, conflicts: 0, errors: 0 }
+  const report = { pushed: 0, pulled: 0, created: 0, imported: 0, deleted: 0, conflicts: 0, folders: 0, errors: 0 }
   let madeChanges = false
 
   const resolutionBy = resolutions ? new Map(resolutions.map(r => [r.noteId, r])) : null
@@ -374,6 +407,35 @@ async function operationImpl_applyPlan(tr, operations, newHashMap, resolutions =
     }
   }
 
+  // Transfer explicit folder list (union). Notes are already on the server
+  // by this point; folder failure is reported and never hides note errors.
+  if (folderSync?.supported) {
+    const remoteNeeds = !sameFolderList(folderSync.remote, folderSync.merged)
+    const localNeeds = !sameFolderList(folderSync.local, folderSync.merged)
+    let remoteOk = true
+    if (remoteNeeds) {
+      try {
+        await tr.putFolders(folderSync.merged)
+        report.folders += folderSync.merged.length
+        madeChanges = true
+      } catch (e) {
+        remoteOk = false
+        report.errors++
+        logs.value.push('Failed to write folder list: ' + e.message)
+      }
+    }
+    if (localNeeds && remoteOk) {
+      try {
+        const result = mergeExplicitFolders(folderSync.merged)
+        report.folders += result.added
+        madeChanges = madeChanges || result.added > 0
+      } catch (e) {
+        report.errors++
+        logs.value.push('Failed to save remote folders locally: ' + e.message)
+      }
+    }
+  }
+
   try { await tr.flush() } catch (e) {
     report.errors++
     logs.value.push('Failed to write back the sync file: ' + e.message)
@@ -387,20 +449,24 @@ async function operationImpl_applyPlan(tr, operations, newHashMap, resolutions =
   pendingSync.value = null
 }
 
-/** Write a remote note into the local vault, preserving its id. */
+/** Write a remote note into the local vault, preserving its id and local source identity. */
 function saveLocalFromRemote(remote, isNew = false) {
   const existing = isNew ? null : getAllNotes().find(n => n.id === remote.id)
-  saveNote({
+  const note = {
     id: remote.id,
     name: remote.name || 'Untitled',
     content: remote.content || '',
     encrypted: existing?.encrypted || false,
     folder: remote.folder || '',
     format: remote.format || 'md',
-    source: 'local',
+    source: existing?.source || 'local',
     created: remote.created || Date.now(),
     modified: remote.modified || Date.now(),
-  })
+  }
+  for (const key of ['sourceProjectId', 'sourceColumnId', 'sourceTaskId', 'sourceBoardTitle', 'sourceColumnTitle']) {
+    if (existing?.[key] !== undefined) note[key] = existing[key]
+  }
+  saveNote(note)
 }
 
 /**
@@ -487,9 +553,9 @@ async function operationImpl_applyConflictResolution(c, r, tr, report) {
 async function onConflictsResolved(...args) { return withActivity(() => operationImpl_onConflictsResolved(...args)) }
 async function operationImpl_onConflictsResolved(resolutions) {
   if (!pendingSync.value) return
-  const { plan, tr, hashMap, localHashes, remoteHashes } = pendingSync.value
+  const { plan, tr, hashMap, localHashes, remoteHashes, folderSync } = pendingSync.value
   // Non-conflict ops first, then the resolutions patch hashMap in place.
-  await applyPlan(tr, plan.operations, hashMap, resolutions)
+  await applyPlan(tr, plan.operations, hashMap, resolutions, folderSync)
 }
 
 function onConflictsCancel() {

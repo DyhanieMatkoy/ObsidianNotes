@@ -4,8 +4,11 @@
 //   · readDir(path)       — list entries in a folder
 //   · readFile(path)      — read binary bytes
 //   · writeFile(path, b)  — write binary bytes (Uint8Array)
-//   · deletePath(path)    — rm file or rm-rf a folder
+//   · deletePath(path, opts) — rm a file or (opts.recursive) folder
 //   · ensureDir(path)     — mkdir -p
+//   · createDirectory(path)— mkdir one folder (fails if exists)
+//   · movePath(from, to)  — rename/move without overwriting
+//   · copyPath(from, to)  — recursive copy without overwriting
 //   · fileUrl(path)       — convert an absolute path to a file:/// URL
 //   · saveAsDialog(name, b) — native "save as" dialog, writes anywhere
 //   · sftpAvailable()     — is the in-box OpenSSH sftp client present
@@ -43,8 +46,11 @@ contextBridge.exposeInMainWorld('desktop', {
   readDir:          (path) => ipcRenderer.invoke('fs:readDir', path),
   readFile:         (path) => ipcRenderer.invoke('fs:readFile', path),
   writeFile:        (path, bytes) => ipcRenderer.invoke('fs:writeFile', path, bytes),
-  deletePath:       (path) => ipcRenderer.invoke('fs:deletePath', path),
+  deletePath:       (path, opts) => ipcRenderer.invoke('fs:deletePath', path, opts),
   ensureDir:        (path) => ipcRenderer.invoke('fs:ensureDir', path),
+  createDirectory:  (path) => ipcRenderer.invoke('fs:createDirectory', path),
+  movePath:         (from, to) => ipcRenderer.invoke('fs:movePath', from, to),
+  copyPath:         (from, to) => ipcRenderer.invoke('fs:copyPath', from, to),
   fileUrl:          (path) => ipcRenderer.invoke('fs:fileUrl', path),
   saveAsDialog:     (defaultName, bytes) => ipcRenderer.invoke('fs:saveAsDialog', defaultName, bytes),
   sftpAvailable:    () => ipcRenderer.invoke('sftp:available'),

@@ -15,7 +15,8 @@
 # ============================================================
 
 param(
-    [switch]$SkipWebBuild
+    [switch]$SkipWebBuild,
+    [string]$OutputName = "dist_windows"
 )
 
 $ErrorActionPreference = "Stop"
@@ -40,12 +41,12 @@ function Invoke-Npm {
 $ROOT       = $PSScriptRoot
 $WEB_DIR    = Join-Path $ROOT 'web'
 $ELECTRON   = Join-Path $ROOT 'electron'
-$OUT_DIR    = Join-Path $ROOT 'dist_windows'
-$ZIP_OUT    = Join-Path $ROOT 'ObsidianNotes-Windows.zip'
+$OUT_DIR    = Join-Path $ROOT $OutputName
+$ZIP_OUT    = Join-Path $ROOT $(if ($OutputName -eq 'dist_windows') { 'ObsidianNotes-Windows.zip' } else { "ObsidianNotes-$OutputName.zip" })
 $TMP_DIST   = Join-Path $env:TEMP "obsidian_notes_dist_$(Get-Random)"
 
 # Verify all recursive cleanup destinations before invoking build cleanup.
-if ([IO.Path]::GetFullPath($OUT_DIR) -ne [IO.Path]::GetFullPath((Join-Path $ROOT 'dist_windows'))) { throw 'Unexpected output directory' }
+if ($OutputName -notmatch '^dist_windows(?:_[A-Za-z0-9_-]+)?$' -or [IO.Path]::GetFullPath($OUT_DIR) -ne [IO.Path]::GetFullPath((Join-Path $ROOT $OutputName))) { throw 'Unexpected output directory' }
 if (-not [IO.Path]::GetFullPath($TMP_DIST).StartsWith([IO.Path]::GetFullPath($env:TEMP)) -or -not (Split-Path $TMP_DIST -Leaf).StartsWith('obsidian_notes_dist_')) { throw 'Unexpected temporary directory' }
 
 function Check-Step($name, $exitCode) {
@@ -143,6 +144,12 @@ if (-not (Test-Path $electronExe)) {
     exit 1
 }
 Write-Host "  electron.exe: $electronExe" -ForegroundColor Green
+
+# Avoid removing a running portable installation before detecting locked files.
+$runningApp = Get-Process -ErrorAction SilentlyContinue | Where-Object {
+    try { $_.Path -and $_.Path.StartsWith($OUT_DIR + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase) } catch { $false }
+} | Select-Object -First 1
+if ($runningApp) { throw "The application is running from $OUT_DIR. Close it or use -OutputName dist_windows_update." }
 
 # --- step 2: clean and prepare output ---
 Write-Host "`n==> [2/5] Preparing output directory..." -ForegroundColor Cyan

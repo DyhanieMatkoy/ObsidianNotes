@@ -63,6 +63,24 @@ export function syncKeyOf(note) {
  * newHashMap: hashes AFTER applying the non-conflict operations. Conflict
  * entries keep their old hash; the caller updates them once resolved.
  */
+/** Union of local and remote explicit folder lists. */
+export function mergeSshFolders(localFolders = [], remoteFolders = []) {
+  const set = new Set()
+  for (const list of [localFolders, remoteFolders]) {
+    if (!Array.isArray(list)) continue
+    for (const folder of list) {
+      if (typeof folder === 'string' && folder) set.add(folder)
+    }
+  }
+  return [...set].sort((a, b) => a.localeCompare(b))
+}
+
+export function sameFolderList(a = [], b = []) {
+  const left = mergeSshFolders(a, [])
+  const right = mergeSshFolders(b, [])
+  return left.length === right.length && left.every((folder, i) => folder === right[i])
+}
+
 export function buildSshSyncPlan({
   localNotes,
   remoteNotes,

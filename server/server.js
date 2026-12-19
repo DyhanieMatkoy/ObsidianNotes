@@ -51,6 +51,8 @@ if (TOKENS.length === 0) {
 const MAX_NAME = 512
 const MAX_FOLDER = 512
 const MAX_CONTENT = 16 * 1024 * 1024
+const MAX_FOLDERS = 5000
+const CONTROL_RE = /[\u0000-\u001f\u007f]/
 const ID_RE = /^[A-Za-z0-9_.-]{1,128}$/
 
 // ---- storage ----------------------------------------------------------------
@@ -168,6 +170,24 @@ function readBody(req) {
   })
 }
 
+function isValidFolderPath(value) {
+  if (typeof value !== 'string' || !value || value.length > MAX_FOLDER) return false
+  if (CONTROL_RE.test(value)) return false
+  if (value.startsWith('/') || value.endsWith('/') || value.includes('\\')) return false
+  return value.split('/').every(part => part && part !== '.' && part !== '..' && part === part.trim())
+}
+
+function normalizeFolders(list) {
+  if (!Array.isArray(list)) return null
+  if (list.length > MAX_FOLDERS) return null
+  const out = new Set()
+  for (const folder of list) {
+    if (!isValidFolderPath(folder)) return null
+    out.add(folder)
+  }
+  return [...out].sort()
+}
+
 function validateNotePayload(payload) {
   if (!payload || typeof payload !== 'object') return 'Body must be a JSON object'
   const str = (v, max, label) => {
@@ -213,6 +233,29 @@ async function handle(req, res) {
 
   // Everything below requires a valid token.
   if (!isAuthorized(req)) return sendError(res, 401, 'Unauthorized')
+
+  // /api/folders — explicit/empty folder list (optional extension, old
+  // clients/servers ignore it; the data file field is backward compatible).
+  if (parts[1] === 'folders') {
+    if (parts[2] !== undefined) return sendError(res, 404, 'Not found')
+    if (req.method === 'GET') {
+      return sendJson(res, 200, { folders: normalizeFolders(store.folders || []) || [] })
+    }
+    if (req.method === 'PUT') {
+      let payload
+      try {
+        payload = JSON.parse(await readBody(req))
+      } catch {
+        return sendError(res, 400, 'Invalid JSON body')
+      }
+      const folders = normalizeFolders(payload && payload.folders)
+      if (!folders) return sendError(res, 400, 'Invalid folders list')
+      store.folders = folders
+      persistStore()
+      return sendJson(res, 200, { ok: true, folders: folders.length })
+    }
+    return sendError(res, 405, 'Method not allowed')
+  }
 
   if (parts[1] !== 'notes') return sendError(res, 404, 'Not found')
   const id = parts[2] !== undefined ? decodeURIComponent(parts[2]) : null

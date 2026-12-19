@@ -65,12 +65,28 @@ fun VaultSelectionScreen(
             Spacer(Modifier.height(40.dp))
             Button(
                 onClick = { pickFolder.launch(null) },
+                enabled = !state.busy,
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Icon(Icons.Filled.Folder, contentDescription = null)
                 Spacer(Modifier.width(8.dp))
-                Text("Select vault folder")
+                Text(if (state.busy) "Opening…" else "Select vault folder")
+            }
+            if (state.error != null) {
+                Spacer(Modifier.height(16.dp))
+                Surface(
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = state.error ?: "",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        modifier = Modifier.padding(12.dp),
+                    )
+                }
             }
             Spacer(Modifier.height(16.dp))
             Text(

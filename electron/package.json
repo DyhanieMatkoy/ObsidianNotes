@@ -10,7 +10,8 @@
     "pack": "electron-builder --dir",
     "dist": "electron-builder --win nsis portable",
     "dist:installer": "electron-builder --win nsis",
-    "test:documents": "node --test test/documents.test.js"
+    "test:documents": "node --test test/documents.test.js",
+    "test:fs": "node --test test/fs-ipc.test.js"
   },
   "build": {
     "appId": "com.obsidiannotes.desktop",
@@ -27,6 +28,7 @@
       "build/icon.png",
       "docx.js",
       "documents-ipc.js",
+      "fs-ipc.js",
       "explorer.js",
       "templates/**/*",
       "vendor/**/*"

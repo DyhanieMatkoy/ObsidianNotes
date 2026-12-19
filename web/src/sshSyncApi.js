@@ -31,7 +31,9 @@ async function call(base, path, token, method = 'GET', body = null) {
   if (!res.ok) {
     let msg = `HTTP ${res.status}`
     try { msg = JSON.parse(raw).error || msg } catch {}
-    throw new Error(msg)
+    const error = new Error(msg)
+    error.status = res.status
+    throw error
   }
   return raw ? JSON.parse(raw) : {}
 }
@@ -68,4 +70,18 @@ export async function putNote(base, token, note) {
 /** Soft-delete (tombstone) a note on the server. */
 export async function deleteNote(base, token, id) {
   return call(base, `/api/notes/${encodeURIComponent(id)}`, token, 'DELETE')
+}
+
+/**
+ * Explicit (including empty) folder list stored alongside notes. Older
+ * servers without /api/folders answer 404; callers should treat that as an
+ * unsupported capability, not as an empty list to overwrite.
+ */
+export async function listFolders(base, token) {
+  const data = await call(base, '/api/folders', token)
+  return Array.isArray(data?.folders) ? data.folders : []
+}
+
+export async function putFolders(base, token, folders) {
+  return call(base, '/api/folders', token, 'PUT', { folders })
 }

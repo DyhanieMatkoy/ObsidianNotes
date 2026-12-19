@@ -92,4 +92,7 @@ dependencies {
     // Debug
     debugImplementation("androidx.compose.ui:ui-tooling")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
+
+    // JVM unit tests for pure SAF/backup/sync helpers
+    testImplementation("junit:junit:4.13.2")
 }

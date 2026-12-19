@@ -5,6 +5,7 @@ import com.obsidiannotes.app.data.model.FileNode
 import com.obsidiannotes.app.data.network.yougile.YouGileApi
 import com.obsidiannotes.app.data.prefs.SyncPreferences
 import com.obsidiannotes.app.data.repository.VaultRepository
+import com.obsidiannotes.app.data.saf.SyncMappingReconciler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
@@ -85,22 +86,57 @@ class SyncService(
 
         var pushed = 0; var pulled = 0; var created = 0; var conflicts = 0; var skipped = 0; var errors = 0
         val localNotes = mutableListOf<FileNode>()
-        walk(tree) { if (!it.isDirectory && it.name.endsWith(".md", true)) localNotes.add(it) }
+        walk(tree) { if (!it.isDirectory && it.isNote) localNotes.add(it) }
         log("Found ${localNotes.size} local note(s).")
 
-        val mapping = prefs.taskMapSnapshot()
-
+        // Read each note once, then re-link mappings for notes whose SAF URI
+        // changed after a local rename/move (same last-synced content hash).
+        val localBodies = mutableMapOf<String, String>()
+        val localHashes = mutableMapOf<String, String>()
         for (note in localNotes) {
             try {
-                val localBody = repo.readNote(note.uri)
-                val localHash = sha256(localBody)
+                val body = repo.readNoteChecked(note.uri)
+                localBodies[note.uri] = body
+                localHashes[note.uri] = sha256(body)
+            } catch (e: Exception) {
+                errors++
+                log("Error reading \"${note.noteName}\": ${e.message}")
+            }
+        }
+        val readableNotes = localNotes.filter { it.uri in localBodies }
+        val oldHashMap = prefs.hashMapSnapshot()
+        val reconcileInput = localNotes.map { note ->
+            // Unreadable notes keep a sentinel hash so their mapping is neither
+            // pruned nor matched by another moved file during this sync.
+            note.uri to (localHashes[note.uri] ?: "\u0000unreadable:${oldHashMap[note.uri] ?: ""}")
+        }
+        val reconciled = SyncMappingReconciler.reconcile(
+            taskMap = prefs.taskMapSnapshot(),
+            hashMap = oldHashMap,
+            localNotes = reconcileInput,
+        )
+        if (reconciled.relinked.isNotEmpty() || reconciled.ambiguous.isNotEmpty() || reconciled.pruned.isNotEmpty()) {
+            prefs.replaceMaps(reconciled.taskMap, reconciled.hashMap)
+            reconciled.relinked.forEach { (oldUri, newUri) ->
+                log("Re-linked moved note to existing YouGile task (${reconciled.taskMap[newUri]}).")
+            }
+            reconciled.ambiguous.forEach { oldUri ->
+                log("Moved note mapping ${oldUri} is ambiguous (several identical files); mapping dropped, not guessed.")
+            }
+        }
+        val mapping = reconciled.taskMap
+
+        for (note in readableNotes) {
+            try {
+                val localBody = localBodies.getValue(note.uri)
+                val localHash = localHashes.getValue(note.uri)
                 val title = note.noteName
                 val taskId = mapping[note.uri]
 
                 if (taskId != null) {
                     val remote = api.getTask(tk, taskId)
                     val remoteHash = sha256(remote.description)
-                    val lastHash = prefs.getLastHash(note.uri)
+                    val lastHash = reconciled.hashMap[note.uri]
                     val localChanged = localHash != lastHash
                     val remoteChanged = remoteHash != lastHash
 
@@ -140,13 +176,16 @@ class SyncService(
             val knownIds = prefs.taskMapSnapshot().values.toSet()
             for (task in remoteTasks) {
                 if (task.id in knownIds) continue
-                val safeName = task.title.ifBlank { "Untitled" }.replace(Regex("[\\\\/:*?\"<>|]"), "").trim()
+                val safeName = task.title.ifBlank { "Untitled" }
+                    .replace(Regex("[\\\\/:*?\"<>|]"), "").trim().ifBlank { "Untitled" }
                 val newUri = repo.createNote(tree.uri, safeName)
                 if (newUri != null) {
                     repo.writeNote(newUri, task.description)
                     prefs.setTaskId(newUri, task.id)
                     prefs.setLastHash(newUri, sha256(task.description))
                     pulled++; log("Imported new task \"${task.title}\" as a note.")
+                } else {
+                    errors++; log("Could not create local note for task \"${task.title}\" (name collision or provider restriction).")
                 }
             }
         } catch (e: Exception) {

@@ -1,6 +1,13 @@
 import { reactive } from 'vue'
 
-const KEYS = ['obsidian_notes_vault', 'obsidian_notes_settings', 'obsidian_notes_recent_projects', 'obsidian_notes_last_project']
+const KEYS = [
+  'obsidian_notes_vault',
+  'obsidian_notes_vault_journal',
+  'obsidian_notes_settings',
+  'obsidian_notes_recent_projects',
+  'obsidian_notes_last_project',
+  'obsidian_notes_tree_state',
+]
 const ACTIVE = 'obsidian_notes_active_profile'
 let backend = null
 let pending = Promise.resolve()
