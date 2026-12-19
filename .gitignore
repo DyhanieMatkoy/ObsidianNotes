@@ -34,6 +34,7 @@ pnpm-debug.log*
 electron/dist_electron/
 electron/dist/
 dist_electron/
+dist_windows/
 
 # Web build output
 web/dist/
